@@ -1,0 +1,175 @@
+package id.yonbox.app.data
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Build
+import id.yonbox.app.shell.BackendPreference
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+class ProfileRepository(private val appContext: Context) {
+
+    private val prefs = appContext.getSharedPreferences("yonbox_store_v1", Context.MODE_PRIVATE)
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    private val _profiles = MutableStateFlow<List<AppProfile>>(loadProfiles())
+    val profiles: StateFlow<List<AppProfile>> = _profiles.asStateFlow()
+
+    private val _whitelist = MutableStateFlow<Set<String>>(loadWhitelist())
+    val whitelist: StateFlow<Set<String>> = _whitelist.asStateFlow()
+
+    private val _themeMode = MutableStateFlow(loadThemeMode())
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+    private val _backendPreference = MutableStateFlow(loadBackendPreference())
+    val backendPreference: StateFlow<BackendPreference> = _backendPreference.asStateFlow()
+
+    private fun loadProfiles(): List<AppProfile> {
+        val raw = prefs.getString(KEY_PROFILES, null) ?: return emptyList()
+        return runCatching { json.decodeFromString<List<AppProfile>>(raw) }.getOrDefault(emptyList())
+    }
+
+    private fun saveProfiles(list: List<AppProfile>) {
+        _profiles.value = list
+        prefs.edit().putString(KEY_PROFILES, json.encodeToString(list)).apply()
+    }
+
+    fun upsertProfile(profile: AppProfile) {
+        val current = _profiles.value.toMutableList()
+        val idx = current.indexOfFirst { it.packageName == profile.packageName }
+        if (idx >= 0) {
+            current[idx] = profile
+        } else {
+            current.add(0, profile)
+        }
+        saveProfiles(current)
+    }
+
+    fun removeProfile(packageName: String) {
+        saveProfiles(_profiles.value.filterNot { it.packageName == packageName })
+    }
+
+    fun markApplied(packageName: String, timestampMs: Long?) {
+        val current = _profiles.value.map {
+            if (it.packageName == packageName) it.copy(lastAppliedAtMs = timestampMs) else it
+        }
+        saveProfiles(current)
+    }
+
+    fun markCompiled(packageName: String, timestampMs: Long) {
+        val current = _profiles.value.map {
+            if (it.packageName == packageName) it.copy(lastCompiledAtMs = timestampMs) else it
+        }
+        saveProfiles(current)
+    }
+
+    private fun loadWhitelist(): Set<String> {
+        val raw = prefs.getString(KEY_WHITELIST, null)
+        if (raw == null) return DEFAULT_WHITELIST
+        return runCatching { json.decodeFromString<Set<String>>(raw) }.getOrDefault(DEFAULT_WHITELIST)
+    }
+
+    fun toggleWhitelist(packageName: String) {
+        val updated = _whitelist.value.toMutableSet()
+        if (updated.contains(packageName)) {
+            if (packageName !in PROTECTED_PACKAGES) updated.remove(packageName)
+        } else {
+            updated.add(packageName)
+        }
+        _whitelist.value = updated
+        prefs.edit().putString(KEY_WHITELIST, json.encodeToString(updated)).apply()
+    }
+
+    private fun loadThemeMode(): ThemeMode {
+        val name = prefs.getString(KEY_THEME, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name
+        return runCatching { ThemeMode.valueOf(name) }.getOrDefault(ThemeMode.SYSTEM)
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        _themeMode.value = mode
+        prefs.edit().putString(KEY_THEME, mode.name).apply()
+    }
+
+    private fun loadBackendPreference(): BackendPreference {
+        val name = prefs.getString(KEY_BACKEND, BackendPreference.AUTO.name) ?: BackendPreference.AUTO.name
+        return runCatching { BackendPreference.valueOf(name) }.getOrDefault(BackendPreference.AUTO)
+    }
+
+    fun setBackendPreference(pref: BackendPreference) {
+        _backendPreference.value = pref
+        prefs.edit().putString(KEY_BACKEND, pref.name).apply()
+    }
+
+    suspend fun loadLaunchableApps(): List<InstalledAppInfo> = withContext(Dispatchers.IO) {
+        val pm = appContext.packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        @Suppress("DEPRECATION")
+        val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
+        } else {
+            pm.queryIntentActivities(intent, 0)
+        }
+
+        val seen = HashSet<String>()
+        val result = ArrayList<InstalledAppInfo>(resolved.size)
+        for (ri in resolved) {
+            val pkg = ri.activityInfo?.packageName ?: continue
+            if (pkg == appContext.packageName || !seen.add(pkg)) continue
+            val appInfo = ri.activityInfo?.applicationInfo
+            val label = ri.loadLabel(pm)?.toString()?.trim().orEmpty().ifEmpty { pkg }
+            val isGame = isLikelyGame(pkg, appInfo)
+            result.add(InstalledAppInfo(pkg, label, isGame))
+        }
+        result.sortedWith(compareByDescending<InstalledAppInfo> { it.isGame }.thenBy { it.label.lowercase() })
+    }
+
+    private fun isLikelyGame(pkg: String, appInfo: ApplicationInfo?): Boolean {
+        if (appInfo != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && appInfo.category == ApplicationInfo.CATEGORY_GAME) {
+                return true
+            }
+            @Suppress("DEPRECATION")
+            if ((appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0) {
+                return true
+            }
+        }
+        val lower = pkg.lowercase()
+        return KNOWN_GAME_HINTS.any { lower.contains(it) }
+    }
+
+    companion object {
+        private const val KEY_PROFILES = "profiles_json"
+        private const val KEY_WHITELIST = "whitelist_json"
+        private const val KEY_THEME = "theme_mode"
+        private const val KEY_BACKEND = "backend_pref"
+
+        val PROTECTED_PACKAGES = setOf(
+            "id.yonbox.app",
+            "moe.shizuku.privileged.api",
+            "com.google.android.inputmethod.latin"
+        )
+
+        val DEFAULT_WHITELIST = PROTECTED_PACKAGES + setOf(
+            "com.spotify.music",
+            "com.google.android.apps.youtube.music",
+            "app.revanced.android.apps.youtube.music",
+            "com.termux"
+        )
+
+        private val KNOWN_GAME_HINTS = listOf(
+            "mobile.legends", "tencent.ig", "pubg", "mihoyo", "genshin", "honkai",
+            "garena", "supercell", "konami", "mojang", "minecraft", "winlator",
+            "riotgames", "activision", "ea.gp", "gameloft", "game", "roblox"
+        )
+    }
+}
