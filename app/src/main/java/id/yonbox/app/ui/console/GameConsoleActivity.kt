@@ -71,7 +71,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -309,12 +308,12 @@ private fun YonboxConsoleScreen(
     }
 
     // Instant offline icon-accent palette (clean Yonbox minimalist stage — no external promo banners)
-    val palette by produceState(
-        initialValue = ConsolePalette(0xFF080F32.toInt(), 0xFF0554F7.toInt()),
-        selectedPkg
-    ) {
+    var palette by remember {
+        mutableStateOf(ConsolePalette(0xFF080F32.toInt(), 0xFF0554F7.toInt()))
+    }
+    LaunchedEffect(selectedPkg) {
         val pkg = selectedPkg
-        value = if (pkg != null) {
+        palette = if (pkg != null) {
             app.consoleArtworkRepository.getPalette(pkg)
         } else {
             ConsolePalette(0xFF080F32.toInt(), 0xFF0554F7.toInt())
@@ -694,8 +693,9 @@ private fun YonboxConsoleBackdrop(
 
             // Crisp translucent icon emblem anchored on the right (clean minimalist look)
             if (pkg != null) {
-                val watermarkBmp by produceState<ImageBitmap?>(initialValue = null, pkg) {
-                    value = withContext(Dispatchers.IO) {
+                var watermarkBmp by remember(pkg) { mutableStateOf<ImageBitmap?>(null) }
+                LaunchedEffect(pkg) {
+                    watermarkBmp = withContext(Dispatchers.IO) {
                         runCatching {
                             val drawable = context.packageManager.getApplicationIcon(pkg)
                             val bmpOut = if (drawable is BitmapDrawable && drawable.bitmap != null) {
