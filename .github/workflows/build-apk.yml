@@ -57,12 +57,12 @@ jobs:
             echo "No KEYSTORE_BASE64 configured; release APK will use debug signing."
           fi
 
-      - name: Run unit tests and assemble Official & Beta APKs
+      - name: Run lint, unit tests and assemble Official & Beta APKs
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle --no-daemon --stacktrace testOfficialDebugUnitTest testBetaDebugUnitTest assembleOfficialRelease assembleBetaRelease assembleBetaDebug
+        run: gradle --no-daemon --stacktrace -PstrictReleaseSigning=true lintOfficialDebug lintBetaDebug testOfficialDebugUnitTest testBetaDebugUnitTest assembleOfficialRelease assembleBetaRelease assembleBetaDebug
 
       - name: Collect APKs and SHA-256 checksums
         shell: bash

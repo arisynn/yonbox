@@ -1,0 +1,28 @@
+# Changelog
+
+All notable changes to **Yonbox** are documented in this file.
+
+## [0.2.0] - 2026-12-09
+
+### Added
+- **Yonbox Console Mode:** Dedicated landscape game console launcher (`GameConsoleActivity`) featuring adaptive icon-tinted Deep Navy backdrops, quick game shelf, live hardware telemetry, and resume-without-relogin support (`LANJUTKAN` / `Tutup Game`).
+- **Yonbox Sidekick:** Compact floating mini-dock (`ConsoleSidekickOverlay`) with swipe-only open (prevents accidental mid-game taps), hold-to-drag edge snap (Left/Right persistence), Wi-Fi/Bluetooth toggles & scoped network/TWS pickers, notification DND toggle, RAM cleaner, slim brightness bar, and 9:16 Freeform Floating Windows exclusively for user-excepted apps.
+- **Total Console Isolation:** Full non-allowed app freeze (`pm suspend`), native StatusBar shade/QS/Recents/peek lockdown (`cmd statusbar send-disable-flag`), 4-layer notification suppression, OEM sidebar suppression (`dock_switch_status`, `side_button`), `cmd netpolicy` UID allowlisting, and `BOOT_COMPLETED` failsafe recovery.
+- **Channel-Aware Verified Updater (`UpdateChecker`):** Verifies SHA-256 checksums against release `sha256sums.txt`, validates matching package ID (`id.yonbox.app` vs `id.yonbox.app.beta`), and checks APK signing certificates before installation.
+- **Side-by-Side Gradle Flavors:** Separated `official` (`id.yonbox.app`) and `beta` (`id.yonbox.app.beta`, *Yonbox Beta*) for safe concurrent testing.
+
+### Fixed
+- Enabled Android Lint checks on release builds (`checkReleaseBuilds = true`, `abortOnError = true`) and CI `-PstrictReleaseSigning=true` enforcement.
+- Replaced narrow portrait-sized dialogs in Console Mode with full 2-column landscape dialogs.
+- Fixed cross-channel update collision so Beta builds only track prerelease Beta releases and Official builds track stable Official releases.
+
+---
+
+## [0.1.0] - 2026-12-09
+
+### Added
+- Initial public release of Yonbox (`id.yonbox.app`).
+- **Permainan (Per-App Profiles):** Auto-detect installed games, per-game Render Scale (`30%–100%`), FPS Lock (`30–120 FPS`) with device & GameManager FPS cap detection, `speed-profile` ART optimization, and Smart Modes (`Otomatis / Normal / Adem / Kompetitif / Kustom`).
+- **Sistem & Hemat Baterai Ultra:** Live telemetry deck, Ping/Jitter test, display Hz locks (`Adem` / `Booster`), Focus DND, Brightness Lock, `0.5x` animation speed, RAM cleaner, and manual-keep Ultra Battery Saver with native `"Buka 5 Menit"` dialog & auto re-freeze watcher.
+- **Koneksi (Dual Privileged Backends):** Built-in **Koneksi Langsung** (Standalone Wireless ADB with Shizuku-style inline notification pairing) and **Shizuku** integration.
+- **Branding Kit v2:** Pure-SVG icons, adaptive Light/Dark Navy (`#080F32`) + Electric Blue (`#0554F7`) theme, and 60fps *Snake-Up-Into-Strip* animated splash screen with synced audio SFX.

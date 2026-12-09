@@ -15,8 +15,8 @@ android {
         applicationId = "id.yonbox.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 110
-        versionName = "0.2.0-beta.1"
+        versionCode = 200
+        versionName = "0.2.0"
 
         buildConfigField("String", "GITHUB_OWNER", "\"arisynn\"")
         buildConfigField("String", "GITHUB_REPO", "\"yonbox\"")
@@ -31,15 +31,15 @@ android {
         create("official") {
             dimension = "channel"
             applicationId = "id.yonbox.app"
-            versionCode = 100
-            versionName = "0.1.0"
+            versionCode = 200
+            versionName = "0.2.0"
             resValue("string", "app_name", "Yonbox")
             buildConfigField("boolean", "IS_BETA", "false")
         }
         create("beta") {
             dimension = "channel"
             applicationId = "id.yonbox.app.beta"
-            versionCode = 140
+            versionCode = 200
             versionName = "0.2.0-beta.4"
             resValue("string", "app_name", "Yonbox Beta")
             buildConfigField("boolean", "IS_BETA", "true")
@@ -55,6 +55,12 @@ android {
         !keystorePassword.isNullOrBlank() &&
         !keyAliasEnv.isNullOrBlank() &&
         !keyPasswordEnv.isNullOrBlank()
+    val strictReleaseSigning = project.findProperty("strictReleaseSigning")?.toString()?.toBoolean() == true
+    if (strictReleaseSigning && !hasReleaseKeystore) {
+        throw GradleException(
+            "strictReleaseSigning=true requires valid KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD."
+        )
+    }
 
     signingConfigs {
         if (hasReleaseKeystore) {
@@ -117,8 +123,10 @@ android {
     }
 
     lint {
-        abortOnError = false
-        checkReleaseBuilds = false
+        abortOnError = true
+        checkReleaseBuilds = true
+        warningsAsErrors = false
+        disable += listOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
     }
 
     testOptions {

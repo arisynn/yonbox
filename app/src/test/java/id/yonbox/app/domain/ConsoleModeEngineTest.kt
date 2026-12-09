@@ -202,4 +202,31 @@ class ConsoleModeEngineTest {
         assertTrue(thawCmd.contains("cmd statusbar send-disable-flag none"))
         assertTrue(thawCmd.contains("pm unsuspend --user 0 com.whatsapp com.android.chrome"))
     }
+
+    @Test
+    fun `exitConsoleMode remains safe and recovers cleanly even with empty backup after crash or partial backup`() {
+        val crashedSnapshot = ConsoleModeSnapshot(
+            active = true,
+            originalHomePackage = "",
+            originalHomeComponent = "",
+            originalRestrictBg = false,
+            settingsBackup = emptyMap(),
+            restrictedPackages = listOf("com.whatsapp"),
+            frozenPackages = listOf("com.whatsapp", "com.android.chrome"),
+            allowedNetPackages = emptyList(),
+            pendingThawAfterReboot = true
+        )
+        val recoveryCmd = ConsoleModeEngine.buildExitConsoleCommand(
+            snapshot = crashedSnapshot,
+            caps = xiaomi120Caps,
+            appPackageId = "id.yonbox.app"
+        )
+        assertTrue(recoveryCmd.contains("cmd statusbar send-disable-flag none"))
+        assertTrue(recoveryCmd.contains("cmd role remove-role-holder --user 0 android.app.role.HOME id.yonbox.app"))
+        assertTrue(recoveryCmd.contains("pm disable --user 0 id.yonbox.app/id.yonbox.app.ConsoleHomeAlias"))
+        assertTrue(recoveryCmd.contains("pm unsuspend --user 0 com.whatsapp com.android.chrome"))
+        assertTrue(recoveryCmd.contains("settings put global heads_up_notifications_enabled 1"))
+        assertTrue(recoveryCmd.contains("cmd notification set_dnd off"))
+        assertTrue(recoveryCmd.contains("CONSOLE_EXIT_OK"))
+    }
 }

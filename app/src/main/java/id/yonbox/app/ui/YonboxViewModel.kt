@@ -268,7 +268,11 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
 
         viewModelScope.launch {
             _updateState.value = current.copy(isDownloading = true, downloadedBytes = 0L, totalBytes = current.info.apkSizeBytes, errorMessage = null)
-            val result = UpdateChecker.downloadApk(app, url) { done, total ->
+            val result = UpdateChecker.downloadAndVerifyApk(
+                context = app,
+                info = current.info,
+                expectedSigningSha256 = signingSha256
+            ) { done, total ->
                 _updateState.update { state ->
                     if (state is UpdateUiState.ForceUpdateRequired) {
                         state.copy(downloadedBytes = done, totalBytes = if (total > 0) total else state.totalBytes)

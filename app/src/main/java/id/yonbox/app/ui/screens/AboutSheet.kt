@@ -203,10 +203,10 @@ fun AboutSheetContent(vm: YonboxViewModel) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(YonboxIcons.NonRoot, contentDescription = null, modifier = Modifier.size(18.dp), tint = YonboxColors.Emerald)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Keamanan & Anti-Ban", style = MaterialTheme.typography.labelLarge)
+                    Text("Keamanan & API Sistem", style = MaterialTheme.typography.labelLarge)
                 }
                 Text(
-                    text = "Yonbox bekerja 100% melalui API resmi sistem Android (GameManager, PlatformCompat Downscale, ART speed-profile, DisplayManager, dan Notification DND). Aplikasi tidak pernah memodifikasi file game, OBB, APK, maupun memori proses game.",
+                    text = "Yonbox bekerja melalui API resmi sistem Android (GameManager, PlatformCompat Downscale, ART speed-profile, DisplayManager, dan Notification DND). Aplikasi tidak pernah memodifikasi file game, OBB, APK, maupun memori proses game. Meski non-invasif di sisi klien, kebijakan aplikasi eksternal tetap mengikuti aturan masing-masing penerbit game.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
