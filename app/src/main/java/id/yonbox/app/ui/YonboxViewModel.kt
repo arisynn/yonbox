@@ -129,6 +129,12 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
     private val _focusDndActive = MutableStateFlow(false)
     val focusDndActive: StateFlow<Boolean> = _focusDndActive.asStateFlow()
 
+    private val _brightnessLocked = MutableStateFlow(false)
+    val brightnessLocked: StateFlow<Boolean> = _brightnessLocked.asStateFlow()
+
+    private val _fastAnimationsActive = MutableStateFlow(false)
+    val fastAnimationsActive: StateFlow<Boolean> = _fastAnimationsActive.asStateFlow()
+
     private val _activeSystemSessionLabel = MutableStateFlow<String?>(null)
     val activeSystemSessionLabel: StateFlow<String?> = _activeSystemSessionLabel.asStateFlow()
 
@@ -361,21 +367,38 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         res
     }
 
-    fun toggleFocusDnd() = runBusy("Mengubah Focus DND Sistem...") {
+    fun toggleFocusDnd() = runBusy("Mengubah Focus DND...") {
         val next = !_focusDndActive.value
         val res = controller.setFocusDnd(next)
         if (res.success) _focusDndActive.value = next
         res
     }
 
-    fun cleanBackground(targetPackage: String? = null) = runBusy("Membersihkan aplikasi background...") {
+    fun toggleBrightnessLock() = runBusy("Mengatur Kecerahan...") {
+        val next = !_brightnessLocked.value
+        val res = controller.setLockBrightness(next)
+        if (res.success) _brightnessLocked.value = next
+        res
+    }
+
+    fun toggleFastAnimations() = runBusy("Mengatur Animasi Sistem...") {
+        val next = !_fastAnimationsActive.value
+        val res = controller.setFastAnimations(next)
+        if (res.success) _fastAnimationsActive.value = next
+        res
+    }
+
+    fun cleanBackground(targetPackage: String? = null) = runBusy("Membersihkan RAM & cache...") {
         controller.cleanBackground(targetPackage)
     }
 
     fun restoreSessionNormal() = runBusy("Memulihkan sistem ke normal...") {
-        val res = controller.restoreSessionNormal()
+        val shouldRestoreBrightness = _brightnessLocked.value
+        val res = controller.restoreSessionNormal(restoreAutoBrightness = shouldRestoreBrightness)
         if (res.success) {
             _focusDndActive.value = false
+            _brightnessLocked.value = false
+            _fastAnimationsActive.value = false
             _activeSystemSessionLabel.value = null
         }
         refreshDisplayTelemetryOnly()

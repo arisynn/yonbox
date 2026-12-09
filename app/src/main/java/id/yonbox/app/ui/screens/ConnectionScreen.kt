@@ -22,16 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.LinkOff
-import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -61,6 +51,7 @@ import id.yonbox.app.shell.ActiveBackend
 import id.yonbox.app.shell.AdbState
 import id.yonbox.app.shell.ShizukuState
 import id.yonbox.app.ui.YonboxViewModel
+import id.yonbox.app.ui.components.YonboxIcons
 import id.yonbox.app.ui.theme.YonboxColors
 
 @Composable
@@ -133,7 +124,7 @@ fun ConnectionScreen(vm: YonboxViewModel) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            Icons.Outlined.Bolt,
+                            YonboxIcons.Bolt,
                             contentDescription = null,
                             tint = if (isDirectActive) YonboxColors.Emerald else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
@@ -188,7 +179,7 @@ fun ConnectionScreen(vm: YonboxViewModel) {
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Icon(Icons.Outlined.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(YonboxIcons.BellRing, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Pairing via Notifikasi")
                         }
@@ -203,7 +194,7 @@ fun ConnectionScreen(vm: YonboxViewModel) {
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Icon(Icons.Outlined.Link, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Icon(YonboxIcons.Connection, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(if (isDirectActive) "Hubungkan Ulang" else "Hubungkan")
                         }
@@ -212,7 +203,7 @@ fun ConnectionScreen(vm: YonboxViewModel) {
                                 onClick = { vm.disconnectDirect() },
                                 shape = RoundedCornerShape(12.dp)
                             ) {
-                                Icon(Icons.Outlined.LinkOff, contentDescription = "Putus", modifier = Modifier.size(17.dp))
+                                Icon(YonboxIcons.Unlink, contentDescription = "Putus", modifier = Modifier.size(17.dp))
                             }
                         }
                     }
@@ -236,7 +227,7 @@ fun ConnectionScreen(vm: YonboxViewModel) {
                             modifier = Modifier.weight(1f)
                         )
                         Icon(
-                            imageVector = if (manualExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                            imageVector = if (manualExpanded) YonboxIcons.ChevronUp else YonboxIcons.ChevronDown,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
@@ -342,7 +333,7 @@ fun ConnectionScreen(vm: YonboxViewModel) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            Icons.Outlined.Security,
+                            YonboxIcons.NonRoot,
                             contentDescription = null,
                             tint = if (shizukuReady) YonboxColors.Emerald else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
@@ -411,7 +402,7 @@ fun ConnectionScreen(vm: YonboxViewModel) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            Icons.Outlined.Terminal,
+                            YonboxIcons.Terminal,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
@@ -427,11 +418,11 @@ fun ConnectionScreen(vm: YonboxViewModel) {
                                 onClick = { vm.hybrid.clearLogs() },
                                 modifier = Modifier.size(30.dp)
                             ) {
-                                Icon(Icons.Outlined.DeleteSweep, contentDescription = "Bersihkan", modifier = Modifier.size(17.dp))
+                                Icon(YonboxIcons.Trash, contentDescription = "Bersihkan", modifier = Modifier.size(17.dp))
                             }
                         }
                         Icon(
-                            imageVector = if (logsExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                            imageVector = if (logsExpanded) YonboxIcons.ChevronUp else YonboxIcons.ChevronDown,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)

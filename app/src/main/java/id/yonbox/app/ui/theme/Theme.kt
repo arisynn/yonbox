@@ -12,54 +12,59 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import id.yonbox.app.data.ThemeMode
 
+/**
+ * Official Yonbox brand tokens from branding/custom_svg docs/colors.json:
+ * mint: #00E3B6 | offWhite: #F8FAFC | deepNavy: #0B1116 | slate: #3B4752 | lightAccent: #006B5B
+ */
 object YonboxColors {
-    val CyanDark = Color(0xFF38BDF8)
-    val CyanLight = Color(0xFF0284C7)
-    val IndigoDark = Color(0xFF6D5BFF)
-    val IndigoLight = Color(0xFF4F46E5)
-    val Emerald = Color(0xFF10B981)
+    val Mint = Color(0xFF00E3B6)
+    val LightAccent = Color(0xFF006B5B)
+    val DeepNavy = Color(0xFF0B1116)
+    val OffWhite = Color(0xFFF8FAFC)
+    val Slate = Color(0xFF3B4752)
+    val Emerald = Color(0xFF00C9A0)
     val Amber = Color(0xFFF59E0B)
     val Coral = Color(0xFFEF4444)
 }
 
 private val DarkColorScheme = darkColorScheme(
-    primary = YonboxColors.CyanDark,
-    onPrimary = Color(0xFF04131D),
-    primaryContainer = Color(0xFF0C2A3E),
-    onPrimaryContainer = Color(0xFFBAE6FD),
-    secondary = YonboxColors.IndigoDark,
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFF1E1B4B),
-    onSecondaryContainer = Color(0xFFE0E7FF),
-    background = Color(0xFF090D14),
-    onBackground = Color(0xFFF1F5F9),
-    surface = Color(0xFF111824),
-    onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = Color(0xFF182233),
-    onSurfaceVariant = Color(0xFF94A3B8),
-    outline = Color(0xFF233044),
-    outlineVariant = Color(0xFF1A2434),
+    primary = YonboxColors.Mint,
+    onPrimary = YonboxColors.DeepNavy,
+    primaryContainer = Color(0xFF0D2B27),
+    onPrimaryContainer = Color(0xFF8EFCE5),
+    secondary = Color(0xFF38BDF8),
+    onSecondary = YonboxColors.DeepNavy,
+    secondaryContainer = Color(0xFF132633),
+    onSecondaryContainer = Color(0xFFBAE6FD),
+    background = YonboxColors.DeepNavy,
+    onBackground = YonboxColors.OffWhite,
+    surface = Color(0xFF111921),
+    onSurface = YonboxColors.OffWhite,
+    surfaceVariant = Color(0xFF18242E),
+    onSurfaceVariant = Color(0xFF91A3B3),
+    outline = Color(0xFF233240),
+    outlineVariant = Color(0xFF1A2631),
     error = YonboxColors.Coral,
     onError = Color.White
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = YonboxColors.CyanLight,
+    primary = YonboxColors.LightAccent,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE0F2FE),
-    onPrimaryContainer = Color(0xFF075985),
-    secondary = YonboxColors.IndigoLight,
+    primaryContainer = Color(0xFFD6F7EE),
+    onPrimaryContainer = Color(0xFF00473C),
+    secondary = Color(0xFF0284C7),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE0E7FF),
-    onSecondaryContainer = Color(0xFF312E81),
-    background = Color(0xFFF8FAFC),
-    onBackground = Color(0xFF0F172A),
+    secondaryContainer = Color(0xFFE0F2FE),
+    onSecondaryContainer = Color(0xFF075985),
+    background = YonboxColors.OffWhite,
+    onBackground = YonboxColors.DeepNavy,
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFF1F5F9),
-    onSurfaceVariant = Color(0xFF64748B),
-    outline = Color(0xFFE2E8F0),
-    outlineVariant = Color(0xFFEBF0F5),
+    onSurface = YonboxColors.DeepNavy,
+    surfaceVariant = Color(0xFFEDF2F6),
+    onSurfaceVariant = YonboxColors.Slate,
+    outline = Color(0xFFDCE4EC),
+    outlineVariant = Color(0xFFE8EEF4),
     error = Color(0xFFDC2626),
     onError = Color.White
 )

@@ -145,7 +145,7 @@ class PairingNotificationService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             return NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setSmallIcon(R.drawable.ic_notif_yonbox)
                 .setContentTitle("Yonbox · Mencari layanan pairing...")
                 .setContentText("Buka Wireless Debugging → ketuk \"Pasangkan dengan kode\"")
                 .setStyle(
@@ -201,7 +201,7 @@ class PairingNotificationService : Service() {
             val body = errorHint ?: "Port $port ditemukan! Ketuk \"Masukkan Kode Pairing\" di bawah untuk mengetik 6 digit kode."
 
             return NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setSmallIcon(R.drawable.ic_notif_yonbox)
                 .setContentTitle("Yonbox · Layanan Pairing Ditemukan")
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -220,7 +220,7 @@ class PairingNotificationService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             return NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setSmallIcon(R.drawable.ic_notif_yonbox)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setAutoCancel(true)

@@ -1,7 +1,11 @@
 package id.yonbox.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,24 +20,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AcUnit
-import androidx.compose.material.icons.outlined.CleaningServices
-import androidx.compose.material.icons.outlined.DoNotDisturbOn
-import androidx.compose.material.icons.outlined.LocalFireDepartment
-import androidx.compose.material.icons.outlined.NetworkCheck
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,14 +35,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import id.yonbox.app.data.ProfileRepository
 import id.yonbox.app.ui.YonboxViewModel
+import id.yonbox.app.ui.components.YonboxIcons
 import id.yonbox.app.ui.theme.YonboxColors
 import java.util.Locale
 
@@ -59,11 +58,14 @@ fun SessionScreen(vm: YonboxViewModel) {
     val whitelist by vm.whitelist.collectAsState()
     val isBusy by vm.isBusy.collectAsState()
     val focusDnd by vm.focusDndActive.collectAsState()
+    val brightnessLocked by vm.brightnessLocked.collectAsState()
+    val fastAnim by vm.fastAnimationsActive.collectAsState()
     val activeSessionLabel by vm.activeSystemSessionLabel.collectAsState()
     val caps = vm.capabilities
     val supportedRates = caps.supportedRefreshRates
 
     var selectedHz by remember { mutableIntStateOf(supportedRates.maxOrNull() ?: 60) }
+    var whitelistExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         vm.refreshThermalAndPing()
@@ -72,15 +74,27 @@ fun SessionScreen(vm: YonboxViewModel) {
     val tempColor = when {
         telemetry.batteryTempC >= 43f -> YonboxColors.Coral
         telemetry.batteryTempC >= 40f -> YonboxColors.Amber
-        else -> YonboxColors.Emerald
+        else -> MaterialTheme.colorScheme.primary
     }
+
+    val tempStatus = when {
+        telemetry.batteryTempC >= 43f -> "Panas"
+        telemetry.batteryTempC >= 40f -> "Hangat"
+        telemetry.batteryTempC > 0f -> "Sejuk"
+        else -> "--"
+    }
+
+    val isCoolActive = activeSessionLabel?.startsWith("Adem") == true
+    val isBoostActive = activeSessionLabel?.startsWith("Booster") == true
+    val isNormalActive = activeSessionLabel == null
+    val hasAnySystemTweak = !isNormalActive || focusDnd || brightnessLocked || fastAnim
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Live Telemetry Card
+        // 1. Live System Telemetry Deck
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -92,78 +106,92 @@ fun SessionScreen(vm: YonboxViewModel) {
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Monitor Realtime", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Status Sistem", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "Terpisah dari profil per-app di Permainan",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        MinimalBadge(
+                            text = activeSessionLabel ?: "Normal",
+                            isSuccess = !isNormalActive
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
                         IconButton(onClick = { vm.refreshThermalAndPing() }, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh", modifier = Modifier.size(18.dp))
+                            Icon(YonboxIcons.Refresh, contentDescription = "Refresh", modifier = Modifier.size(17.dp))
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
+                    // 4-Tile Clean Telemetry Strip with official Yonbox SVG icons
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        MetricColumn(
-                            label = "Suhu Baterai",
-                            value = String.format(Locale.US, "%.1f°C", telemetry.batteryTempC),
-                            valueColor = tempColor
+                        TelemetryMiniTile(
+                            modifier = Modifier.weight(1f),
+                            icon = YonboxIcons.Thermal,
+                            label = tempStatus,
+                            value = String.format(Locale.US, "%.1f°", telemetry.batteryTempC),
+                            accentColor = tempColor
                         )
-                        MetricColumn(
-                            label = "Baterai",
-                            value = "${telemetry.batteryLevel}%${if (telemetry.isCharging) " ⚡" else ""}"
+                        TelemetryMiniTile(
+                            modifier = Modifier.weight(1f),
+                            icon = YonboxIcons.Battery,
+                            label = if (telemetry.isCharging) "Cas" else "Baterai",
+                            value = "${telemetry.batteryLevel}%",
+                            accentColor = MaterialTheme.colorScheme.onSurface
                         )
-                        MetricColumn(
+                        TelemetryMiniTile(
+                            modifier = Modifier.weight(1f),
+                            icon = YonboxIcons.Fps,
                             label = "Layar",
-                            value = "${telemetry.refreshRateHz} Hz"
+                            value = "${telemetry.refreshRateHz}Hz",
+                            accentColor = MaterialTheme.colorScheme.primary
                         )
-                        MetricColumn(
-                            label = "Ping",
-                            value = telemetry.pingMs?.let { "${it}ms" } ?: "--"
+                        TelemetryMiniTile(
+                            modifier = Modifier.weight(1f),
+                            icon = YonboxIcons.Network,
+                            label = telemetry.jitterMs?.let { "±${it}ms" } ?: "Ping",
+                            value = telemetry.pingMs?.let { "${it}ms" } ?: "--",
+                            accentColor = MaterialTheme.colorScheme.onSurface
                         )
                     }
 
                     telemetry.thermalHeadroom?.let { hr ->
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
                         val clamped = hr.coerceIn(0f, 1f)
                         val hrLabel = when {
-                            clamped >= 0.85f -> "Mendekati Thermal Throttle"
-                            clamped >= 0.55f -> "Hangat — disarankan Mode Adem"
-                            else -> "Thermal Headroom Lega"
+                            clamped >= 0.85f -> "Beban thermal tinggi · disarankan Mode Adem"
+                            clamped >= 0.55f -> "Beban thermal sedang"
+                            else -> "Thermal headroom lega"
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(hrLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(hrLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text("${(clamped * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = tempColor)
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         LinearProgressIndicator(
                             progress = { clamped },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(999.dp)),
                             color = tempColor,
                             trackColor = MaterialTheme.colorScheme.surfaceVariant
                         )
-                    }
-
-                    telemetry.jitterMs?.let { jitter ->
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.NetworkCheck, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Jitter jaringan: ${jitter}ms (${if (jitter <= 12) "Stabil" else "Agak fluktuatif"})",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                     }
                 }
             }
         }
 
-        // 2. Refresh Rate & Thermal Mode Controls (Strictly System-Wide, Separate from Per-App Beranda)
+        // 2. Refresh Rate & 3 Tactile System Mode Cards (Normal / Adem / Booster)
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -175,18 +203,14 @@ fun SessionScreen(vm: YonboxViewModel) {
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Kontrol Sistem (Sesi Main)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        MinimalBadge(
-                            text = activeSessionLabel ?: "Normal",
-                            isSuccess = activeSessionLabel != null
+                        Text("Layar & Mode Performa", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Text(
+                            text = "${selectedHz} Hz",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Mengatur layar & sistem secara global (terpisah dari profil game di Beranda).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+
                     Spacer(modifier = Modifier.height(8.dp))
 
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -194,143 +218,209 @@ fun SessionScreen(vm: YonboxViewModel) {
                             FilterChip(
                                 selected = selectedHz == hz,
                                 onClick = { selectedHz = hz },
-                                label = { Text("${hz} Hz") }
+                                label = { Text("$hz Hz", style = MaterialTheme.typography.labelSmall) }
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Button(
-                            onClick = { vm.setSessionCoolHz(selectedHz) },
-                            enabled = !isBusy,
+                        SystemModeCard(
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Outlined.AcUnit, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Adem ${selectedHz}Hz")
-                        }
-
-                        FilledTonalButton(
-                            onClick = { vm.setSessionWildBoost(selectedHz) },
+                            icon = YonboxIcons.Restore,
+                            title = "Normal",
+                            subtitle = "Adaptif",
+                            selected = isNormalActive,
                             enabled = !isBusy,
+                            onClick = { vm.restoreSessionNormal() }
+                        )
+                        SystemModeCard(
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Outlined.LocalFireDepartment, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Booster")
-                        }
+                            icon = YonboxIcons.Thermal,
+                            title = "Adem",
+                            subtitle = "${selectedHz}Hz Sejuk",
+                            selected = isCoolActive,
+                            enabled = !isBusy,
+                            onClick = { vm.setSessionCoolHz(selectedHz) }
+                        )
+                        SystemModeCard(
+                            modifier = Modifier.weight(1f),
+                            icon = YonboxIcons.Fps,
+                            title = "Booster",
+                            subtitle = "${selectedHz}Hz Maks",
+                            selected = isBoostActive,
+                            isWarningAccent = true,
+                            enabled = !isBusy,
+                            onClick = { vm.setSessionWildBoost(selectedHz) }
+                        )
                     }
 
                     if (telemetry.batteryTempC >= 42f) {
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Suhu sudah ≥42°C — disarankan pakai Mode Adem agar tidak thermal throttle.",
+                            text = "Suhu baterai ≥42°C — pilih Mode Adem agar performa tidak turun karena thermal throttle.",
                             style = MaterialTheme.typography.bodySmall,
                             color = YonboxColors.Amber
                         )
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { vm.toggleFocusDnd() },
-                            enabled = !isBusy,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Outlined.DoNotDisturbOn, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (focusDnd) "DND: Aktif" else "Focus DND")
-                        }
-
-                        OutlinedButton(
-                            onClick = { vm.cleanBackground(null) },
-                            enabled = !isBusy,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Outlined.CleaningServices, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Bersihkan BG")
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Button(
-                        onClick = { vm.restoreSessionNormal() },
-                        enabled = !isBusy,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        )
-                    ) {
-                        Icon(Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Selesai Main · Pulihkan Normal")
                     }
                 }
             }
         }
 
-        // 3. Cleaner Whitelist Card
+        // 3. 2x2 Interactive Focus & Anti-Lag System Utility Grid
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Utilitas Sistem",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 2.dp)
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    UtilityToggleTile(
+                        modifier = Modifier.weight(1f),
+                        icon = YonboxIcons.Focus,
+                        title = "Focus DND",
+                        subtitle = if (focusDnd) "Notif disenyapkan" else "Redam pop-up",
+                        active = focusDnd,
+                        enabled = !isBusy,
+                        onClick = { vm.toggleFocusDnd() }
+                    )
+                    UtilityToggleTile(
+                        modifier = Modifier.weight(1f),
+                        icon = YonboxIcons.Sun,
+                        title = "Kunci Layar",
+                        subtitle = if (brightnessLocked) "Auto-terang mati" else "Anti redup tiba-tiba",
+                        active = brightnessLocked,
+                        enabled = !isBusy,
+                        onClick = { vm.toggleBrightnessLock() }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    UtilityToggleTile(
+                        modifier = Modifier.weight(1f),
+                        icon = YonboxIcons.Bolt,
+                        title = "Animasi 0.5×",
+                        subtitle = if (fastAnim) "Transisi instan" else "Percepat respons UI",
+                        active = fastAnim,
+                        enabled = !isBusy,
+                        onClick = { vm.toggleFastAnimations() }
+                    )
+                    UtilityToggleTile(
+                        modifier = Modifier.weight(1f),
+                        icon = YonboxIcons.Broom,
+                        title = "Bersihkan RAM",
+                        subtitle = "Tutup BG + cache",
+                        active = false,
+                        enabled = !isBusy,
+                        onClick = { vm.cleanBackground(null) }
+                    )
+                }
+            }
+        }
+
+        // 4. Collapsible Whitelist Dropdown
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Whitelist App (Tidak Ditutup)", style = MaterialTheme.typography.titleSmall)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Aplikasi musik & penting yang tetap dibiarkan jalan saat membersihkan background.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    val quickMusicPackages = listOf(
-                        "com.spotify.music" to "Spotify",
-                        "com.yonzmusic.app" to "YonzMusic",
-                        "com.google.android.apps.youtube.music" to "YT Music",
-                        "app.morphe.android.apps.youtube.music" to "YT Music Morphe",
-                        "app.revanced.android.apps.youtube.music" to "YT Music RVX",
-                        "com.whatsapp" to "WhatsApp",
-                        "org.telegram.messenger" to "Telegram",
-                        "com.discord" to "Discord",
-                        "com.termux" to "Termux"
-                    )
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { whitelistExpanded = !whitelistExpanded }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        quickMusicPackages.forEach { (pkg, label) ->
-                            val selected = whitelist.contains(pkg)
-                            FilterChip(
-                                selected = selected,
-                                onClick = { vm.toggleWhitelist(pkg) },
-                                enabled = pkg !in ProfileRepository.PROTECTED_PACKAGES,
-                                label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                        Icon(
+                            YonboxIcons.PerApp,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Whitelist Pembersih (${whitelist.size})", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "App musik & penting yang tidak ikut ditutup",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        Icon(
+                            imageVector = if (whitelistExpanded) YonboxIcons.ChevronUp else YonboxIcons.ChevronDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
+                        )
                     }
+
+                    AnimatedVisibility(visible = whitelistExpanded) {
+                        Column(modifier = Modifier.padding(top = 10.dp)) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Spacer(modifier = Modifier.height(10.dp))
+                            val quickMusicPackages = listOf(
+                                "com.spotify.music" to "Spotify",
+                                "com.yonzmusic.app" to "YonzMusic",
+                                "com.google.android.apps.youtube.music" to "YT Music",
+                                "app.morphe.android.apps.youtube.music" to "YT Music Morphe",
+                                "app.revanced.android.apps.youtube.music" to "YT Music RVX",
+                                "com.whatsapp" to "WhatsApp",
+                                "org.telegram.messenger" to "Telegram",
+                                "com.discord" to "Discord",
+                                "com.termux" to "Termux"
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                quickMusicPackages.forEach { (pkg, label) ->
+                                    val selected = whitelist.contains(pkg)
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { vm.toggleWhitelist(pkg) },
+                                        enabled = pkg !in ProfileRepository.PROTECTED_PACKAGES,
+                                        label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. Restore All System Controls Button
+        if (hasAnySystemTweak) {
+            item {
+                Button(
+                    onClick = { vm.restoreSessionNormal() },
+                    enabled = !isBusy,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    )
+                ) {
+                    Icon(YonboxIcons.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Pulihkan Semua Pengaturan Sistem")
                 }
             }
         }
@@ -338,14 +428,145 @@ fun SessionScreen(vm: YonboxViewModel) {
 }
 
 @Composable
-private fun MetricColumn(
+private fun TelemetryMiniTile(
+    modifier: Modifier,
+    icon: ImageVector,
     label: String,
     value: String,
-    valueColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface
+    accentColor: Color
 ) {
-    Column {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = valueColor)
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(17.dp))
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = accentColor,
+            maxLines = 1
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun SystemModeCard(
+    modifier: Modifier,
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    enabled: Boolean,
+    isWarningAccent: Boolean = false,
+    onClick: () -> Unit
+) {
+    val activeColor = if (isWarningAccent) YonboxColors.Amber else MaterialTheme.colorScheme.primary
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        shape = RoundedCornerShape(13.dp),
+        color = if (selected) activeColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.background,
+        border = BorderStroke(
+            width = if (selected) 1.4.dp else 1.dp,
+            color = if (selected) activeColor else MaterialTheme.colorScheme.outline
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) activeColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) activeColor else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun UtilityToggleTile(
+    modifier: Modifier,
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    active: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = if (active) accent.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = if (active) 1.3.dp else 1.dp,
+            color = if (active) accent else MaterialTheme.colorScheme.outline
+        )
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+                if (active) {
+                    Icon(
+                        imageVector = YonboxIcons.Check,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (active) accent else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
     }
 }

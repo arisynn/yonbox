@@ -193,6 +193,9 @@ object CommandBuilder {
             cmds += "cmd thermalservice reset 2>/dev/null || true"
         }
         cmds += "cmd notification set_dnd off 2>/dev/null || true"
+        cmds += "settings put global window_animation_scale 1.0 2>/dev/null || true"
+        cmds += "settings put global transition_animation_scale 1.0 2>/dev/null || true"
+        cmds += "settings put global animator_duration_scale 1.0 2>/dev/null || true"
         return cmds.joinToString("\n")
     }
 
@@ -202,6 +205,19 @@ object CommandBuilder {
         } else {
             "cmd notification set_dnd off 2>/dev/null || true"
         }
+    }
+
+    fun buildLockBrightnessCommand(lockManual: Boolean): String {
+        return "settings put system screen_brightness_mode ${if (lockManual) 0 else 1}"
+    }
+
+    fun buildFastAnimationsCommand(fast: Boolean): String {
+        val scale = if (fast) "0.5" else "1.0"
+        return """
+            settings put global window_animation_scale $scale
+            settings put global transition_animation_scale $scale
+            settings put global animator_duration_scale $scale
+        """.trimIndent()
     }
 
     /**
@@ -235,6 +251,7 @@ object CommandBuilder {
               fi
             done
             am kill-all 2>/dev/null || true
+            pm trim-caches 512M 2>/dev/null || true
             echo "CLEANED:${'$'}COUNT"
         """.trimIndent()
     }

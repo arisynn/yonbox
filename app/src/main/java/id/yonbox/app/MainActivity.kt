@@ -27,19 +27,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.BrightnessAuto
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
@@ -71,6 +62,8 @@ import id.yonbox.app.shell.ActiveBackend
 import id.yonbox.app.ui.UpdateUiState
 import id.yonbox.app.ui.YonboxViewModel
 import id.yonbox.app.ui.components.YonboxAnimatedLogo
+import id.yonbox.app.ui.components.YonboxIcons
+import id.yonbox.app.ui.components.YonboxLoadingIndicator
 import id.yonbox.app.ui.screens.AboutSheetContent
 import id.yonbox.app.ui.screens.ConnectionScreen
 import id.yonbox.app.ui.screens.ForceUpdateScreen
@@ -188,7 +181,7 @@ private fun YonboxRoot(vm: YonboxViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     YonboxAnimatedLogo(
-                        size = 30.dp,
+                        size = 34.dp,
                         isActive = activeBackend != ActiveBackend.NONE
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -199,12 +192,11 @@ private fun YonboxRoot(vm: YonboxViewModel) {
                         modifier = Modifier.weight(1f)
                     )
 
-                    // Compact Hybrid Connection Dot Pill
                     val connected = activeBackend != ActiveBackend.NONE
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = if (connected) {
-                            YonboxColors.Emerald.copy(alpha = 0.14f)
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                         } else {
                             MaterialTheme.colorScheme.surfaceVariant
                         },
@@ -221,23 +213,22 @@ private fun YonboxRoot(vm: YonboxViewModel) {
                                 modifier = Modifier
                                     .size(7.dp)
                                     .clip(CircleShape)
-                                    .background(if (connected) YonboxColors.Emerald else YonboxColors.Amber)
+                                    .background(if (connected) MaterialTheme.colorScheme.primary else YonboxColors.Amber)
                             )
                             Text(
                                 text = if (connected) activeBackend.label else "Offline",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (connected) YonboxColors.Emerald else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
 
-                    // Theme Toggle
                     IconButton(onClick = { vm.cycleThemeMode() }, modifier = Modifier.size(38.dp)) {
                         Icon(
                             imageVector = when (themeMode) {
-                                ThemeMode.SYSTEM -> Icons.Outlined.BrightnessAuto
-                                ThemeMode.LIGHT -> Icons.Outlined.LightMode
-                                ThemeMode.DARK -> Icons.Outlined.DarkMode
+                                ThemeMode.SYSTEM -> YonboxIcons.AutoTheme
+                                ThemeMode.LIGHT -> YonboxIcons.Sun
+                                ThemeMode.DARK -> YonboxIcons.Moon
                             },
                             contentDescription = "Tema: ${themeMode.label}",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -245,10 +236,9 @@ private fun YonboxRoot(vm: YonboxViewModel) {
                         )
                     }
 
-                    // About / Tentang Icon
                     IconButton(onClick = { showAbout = true }, modifier = Modifier.size(38.dp)) {
                         Icon(
-                            imageVector = Icons.Outlined.Info,
+                            imageVector = YonboxIcons.Info,
                             contentDescription = "Tentang Yonbox",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(19.dp)
@@ -257,13 +247,19 @@ private fun YonboxRoot(vm: YonboxViewModel) {
                 }
 
                 if (isBusy) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    busyLabel?.let {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        YonboxLoadingIndicator(size = 20.dp)
                         Text(
-                            text = it,
+                            text = busyLabel ?: "Memproses...",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 } else {
@@ -279,19 +275,19 @@ private fun YonboxRoot(vm: YonboxViewModel) {
                 NavigationBarItem(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Outlined.Apps, contentDescription = null) },
-                    label = { Text("Beranda") }
+                    icon = { Icon(YonboxIcons.Gamepad, contentDescription = null, modifier = Modifier.size(21.dp)) },
+                    label = { Text("Permainan") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Outlined.Speed, contentDescription = null) },
-                    label = { Text("Sesi") }
+                    icon = { Icon(YonboxIcons.Settings, contentDescription = null, modifier = Modifier.size(21.dp)) },
+                    label = { Text("Sistem") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Outlined.Hub, contentDescription = null) },
+                    icon = { Icon(YonboxIcons.Connection, contentDescription = null, modifier = Modifier.size(21.dp)) },
                     label = { Text("Koneksi") }
                 )
             }

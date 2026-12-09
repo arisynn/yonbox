@@ -29,15 +29,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -84,6 +75,7 @@ import id.yonbox.app.domain.SmartModeEngine
 import id.yonbox.app.shell.ActiveBackend
 import id.yonbox.app.ui.YonboxViewModel
 import id.yonbox.app.ui.components.YonboxAnimatedLogo
+import id.yonbox.app.ui.components.YonboxIcons
 import id.yonbox.app.ui.theme.YonboxColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -177,7 +169,7 @@ fun TargetAppsScreen(
                         modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
-                            imageVector = if (showSearch) Icons.Outlined.Close else Icons.Outlined.Search,
+                            imageVector = if (showSearch) YonboxIcons.Close else YonboxIcons.Search,
                             contentDescription = "Cari",
                             modifier = Modifier.size(19.dp)
                         )
@@ -191,7 +183,7 @@ fun TargetAppsScreen(
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
-                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(YonboxIcons.Plus, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("App", style = MaterialTheme.typography.labelLarge)
                 }
@@ -394,7 +386,7 @@ private fun MinimalGameRow(
                 modifier = Modifier.size(38.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.PlayArrow,
+                    imageVector = YonboxIcons.Play,
                     contentDescription = "Apply & Buka",
                     modifier = Modifier.size(20.dp)
                 )
@@ -454,7 +446,7 @@ private fun ProfileEditorSheet(
                 )
             }
             IconButton(onClick = onHide) {
-                Icon(Icons.Outlined.VisibilityOff, contentDescription = "Sembunyikan", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                Icon(YonboxIcons.EyeOff, contentDescription = "Sembunyikan", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
             }
         }
 
@@ -472,7 +464,7 @@ private fun ProfileEditorSheet(
                     selected = smartMode == mode,
                     onClick = { smartMode = mode },
                     leadingIcon = if (mode == SmartProfileMode.AUTO) {
-                        { Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp)) }
+                        { Icon(YonboxIcons.Sparkles, contentDescription = null, modifier = Modifier.size(15.dp)) }
                     } else null,
                     label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) }
                 )
@@ -583,7 +575,7 @@ private fun ProfileEditorSheet(
                 shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(vertical = 8.dp)
             ) {
-                Icon(Icons.Outlined.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(YonboxIcons.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text("ART Anti-Stutter", style = MaterialTheme.typography.labelSmall)
             }
@@ -593,7 +585,7 @@ private fun ProfileEditorSheet(
                 shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(vertical = 8.dp)
             ) {
-                Icon(Icons.Outlined.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(YonboxIcons.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text("Reset Normal", style = MaterialTheme.typography.labelSmall)
             }
@@ -651,7 +643,7 @@ private fun AppPickerDialog(
                     value = query,
                     onValueChange = { query = it },
                     placeholder = { Text("Cari aplikasi...") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    leadingIcon = { Icon(YonboxIcons.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()

@@ -127,4 +127,16 @@ class CommandBuilderTest {
         assertTrue(id.yonbox.app.data.ProfileRepository.isKnownGamePackage("jp.konami.pesam"))
         assertFalse(id.yonbox.app.data.ProfileRepository.isKnownGamePackage("com.google.android.play.games"))
     }
+
+    @Test
+    fun systemUtilityCommandsAndRestoreAreValid() {
+        assertEquals("settings put system screen_brightness_mode 0", CommandBuilder.buildLockBrightnessCommand(true))
+        assertEquals("settings put system screen_brightness_mode 1", CommandBuilder.buildLockBrightnessCommand(false))
+        val fast = CommandBuilder.buildFastAnimationsCommand(true)
+        assertTrue(fast.contains("window_animation_scale 0.5"))
+        assertTrue(fast.contains("animator_duration_scale 0.5"))
+        val restore = CommandBuilder.buildRestoreSessionNormal(xiaomiAndroid16)
+        assertTrue(restore.contains("window_animation_scale 1.0"))
+        assertTrue(restore.contains("cmd notification set_dnd off"))
+    }
 }

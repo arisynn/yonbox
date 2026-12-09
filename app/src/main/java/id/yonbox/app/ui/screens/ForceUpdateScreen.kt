@@ -21,10 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.OpenInBrowser
-import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -42,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import id.yonbox.app.BuildConfig
 import id.yonbox.app.ui.UpdateUiState
 import id.yonbox.app.ui.components.YonboxAnimatedLogo
+import id.yonbox.app.ui.components.YonboxIcons
+import id.yonbox.app.ui.components.YonboxLoadingIndicator
 import java.util.Locale
 
 @Composable
@@ -179,7 +177,7 @@ fun ForceUpdateScreen(
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Icon(
-                    imageVector = if (state.downloadedApk != null) Icons.Outlined.SystemUpdate else Icons.Outlined.Download,
+                    imageVector = if (state.downloadedApk != null) YonboxIcons.Update else YonboxIcons.Download,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -202,7 +200,7 @@ fun ForceUpdateScreen(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Icon(Icons.Outlined.OpenInBrowser, contentDescription = null, modifier = Modifier.size(17.dp))
+                Icon(YonboxIcons.ExternalLink, contentDescription = null, modifier = Modifier.size(17.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Buka Halaman GitHub Release")
             }

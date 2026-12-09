@@ -140,18 +140,36 @@ class ToolboxController(
         return res.toOutcome(if (enable) "Sistem: Focus DND aktif." else "Sistem: Focus DND dimatikan.")
     }
 
+    suspend fun setLockBrightness(lockManual: Boolean): ActionOutcome {
+        val res = executor.exec(CommandBuilder.buildLockBrightnessCommand(lockManual))
+        return res.toOutcome(
+            if (lockManual) "Kecerahan dikunci (Auto-Brightness dimatikan)."
+            else "Auto-Brightness diaktifkan kembali."
+        )
+    }
+
+    suspend fun setFastAnimations(fast: Boolean): ActionOutcome {
+        val res = executor.exec(CommandBuilder.buildFastAnimationsCommand(fast))
+        return res.toOutcome(
+            if (fast) "Animasi sistem dipercepat (0.5×)."
+            else "Animasi sistem dikembalikan ke 1.0×."
+        )
+    }
+
     suspend fun cleanBackground(targetPackage: String? = null): ActionOutcome {
         val cmd = CommandBuilder.buildCleanBackgroundCommand(targetPackage, repository.whitelist.value)
         val res = executor.exec(cmd)
         if (!res.isSuccess) return ActionOutcome(false, res.output.ifBlank { "Gagal membersihkan background." })
         val count = Regex("CLEANED:(\\d+)").find(res.output)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
-        return ActionOutcome(true, "$count aplikasi background ditutup (game & musik tetap aman).")
+        return ActionOutcome(true, "$count app background ditutup + cache dibersihkan.")
     }
 
-    suspend fun restoreSessionNormal(): ActionOutcome {
-        val res = executor.exec(CommandBuilder.buildRestoreSessionNormal(capabilities))
+    suspend fun restoreSessionNormal(restoreAutoBrightness: Boolean = false): ActionOutcome {
+        val base = CommandBuilder.buildRestoreSessionNormal(capabilities)
+        val cmd = if (restoreAutoBrightness) "$base\n${CommandBuilder.buildLockBrightnessCommand(false)}" else base
+        val res = executor.exec(cmd)
         SessionNotificationHelper.dismiss(appContext)
-        return res.toOutcome("Sistem dipulihkan ke normal (Hz adaptif, thermal normal, DND off).")
+        return res.toOutcome("Sistem dipulihkan ke normal (Hz adaptif, animasi 1×, DND off).")
     }
 
     suspend fun readThermalHeadroom(): Float? {

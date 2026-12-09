@@ -3,7 +3,6 @@ package id.yonbox.app.ui.screens
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -34,26 +33,26 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.yonbox.app.BuildConfig
+import id.yonbox.app.ui.components.YonboxBrandPaths
+import id.yonbox.app.ui.theme.YonboxColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Choreographed ~3.6-second minimalist brand splash screen.
- * Timeline:
- *  0.00s - 0.95s : Ambient radial glow + expanding geometric hairline ripple + PathMeasure hexagon draw
- *  0.65s - 1.50s : 3 isometric "Y" ribbons glide along 30° axes with spring precision
- *  1.30s - 2.15s : "YONBOX" wordmark reveals with contracting letter-spacing + gradient hairline + glint sweep
- *  1.95s - 2.75s : Creator signature ("Crafted by Karisyono · @kryn.yon") fades in cleanly
- *  3.20s - 3.60s : Smooth scale-fade exit directly into Beranda
+ * Choreographed ~3.6-second brand splash using the official Yonbox SVG monogram layers:
+ *   0.00s - 0.90s : Mint ambient halo + dual expanding rings + sharp diagonal slash of `letter-y`
+ *   0.55s - 1.35s : `letter-b` slides in cleanly and locks with `Y`
+ *   0.95s - 1.75s : `gamer-silhouette` & `gamepad-headset` rise smoothly into place
+ *   1.25s - 2.00s : `speed-orbit` & `speed-highlight` whip around with luminous mint glow
+ *   1.55s - 2.30s : "YONBOX" wordmark reveals with contracting letter-spacing + mint hairline
+ *   2.05s - 2.80s : Creator signature ("Crafted by Karisyono · @kryn.yon") fades in
+ *   3.20s - 3.62s : Smooth scale-fade exit directly into Permainan
  */
 @Composable
 fun YonboxSplashScreen(
@@ -61,87 +60,83 @@ fun YonboxSplashScreen(
 ) {
     val isDark = MaterialTheme.colorScheme.background.red < 0.5f
 
+    val speedOrbitPath = remember { YonboxBrandPaths.parseEvenOdd(YonboxBrandPaths.SPEED_ORBIT) }
+    val speedHighlightPath = remember { YonboxBrandPaths.parseEvenOdd(YonboxBrandPaths.SPEED_HIGHLIGHT) }
+    val letterYPath = remember { YonboxBrandPaths.parseEvenOdd(YonboxBrandPaths.LETTER_Y) }
+    val letterBPath = remember { YonboxBrandPaths.parseEvenOdd(YonboxBrandPaths.LETTER_B) }
+    val silhouettePath = remember { YonboxBrandPaths.parseEvenOdd(YonboxBrandPaths.GAMER_SILHOUETTE) }
+    val gamepadPath = remember { YonboxBrandPaths.parseEvenOdd(YonboxBrandPaths.GAMEPAD_HEADSET) }
+
     val haloAlpha = remember { Animatable(0f) }
     val ripple1 = remember { Animatable(0f) }
     val ripple2 = remember { Animatable(0f) }
-    val hexDraw = remember { Animatable(0f) }
-    val topRibbon = remember { Animatable(0f) }
-    val leftRibbon = remember { Animatable(0f) }
-    val rightRibbon = remember { Animatable(0f) }
-    val glintSweep = remember { Animatable(0f) }
-    val wordmarkProgress = remember { Animatable(0f) }
-    val dividerWidth = remember { Animatable(0f) }
-    val creatorAlpha = remember { Animatable(0f) }
-    val exitProgress = remember { Animatable(0f) }
+    val yAnim = remember { Animatable(0f) }
+    val bAnim = remember { Animatable(0f) }
+    val charAnim = remember { Animatable(0f) }
+    val orbitAnim = remember { Animatable(0f) }
+    val wordmarkAnim = remember { Animatable(0f) }
+    val dividerAnim = remember { Animatable(0f) }
+    val creatorAnim = remember { Animatable(0f) }
+    val exitAnim = remember { Animatable(0f) }
 
     val smoothEase = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
 
     LaunchedEffect(Unit) {
-        // Stage 1: Halo + Ripples + Hexagon Trace
         launch { haloAlpha.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
         launch { ripple1.animateTo(1f, tween(1350, easing = smoothEase)) }
         launch {
-            delay(260)
+            delay(280)
             ripple2.animateTo(1f, tween(1350, easing = smoothEase))
         }
+
+        // Layer 1: Mint Letter Y slashes in
         launch {
-            delay(100)
-            hexDraw.animateTo(1f, tween(850, easing = smoothEase))
+            delay(180)
+            yAnim.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow))
+        }
+        // Layer 2: Bold Letter B slides in
+        launch {
+            delay(540)
+            bAnim.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow))
+        }
+        // Layer 3: Silhouette + Gamepad Headset materialize cleanly
+        launch {
+            delay(920)
+            charAnim.animateTo(1f, tween(780, easing = smoothEase))
+        }
+        // Layer 4: Speed Orbit whips around
+        launch {
+            delay(1240)
+            orbitAnim.animateTo(1f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow))
+        }
+        // Layer 5: Wordmark + Mint Hairline
+        launch {
+            delay(1520)
+            wordmarkAnim.animateTo(1f, tween(760, easing = smoothEase))
+        }
+        launch {
+            delay(1780)
+            dividerAnim.animateTo(1f, tween(580, easing = smoothEase))
+        }
+        // Layer 6: Creator Signature
+        launch {
+            delay(2060)
+            creatorAnim.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
         }
 
-        // Stage 2: Staggered 30° Isometric "Y" Ribbon Assembly
-        launch {
-            delay(650)
-            topRibbon.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow))
-        }
-        launch {
-            delay(780)
-            leftRibbon.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow))
-        }
-        launch {
-            delay(910)
-            rightRibbon.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow))
-        }
-
-        // Stage 3: Energy Sweep + Wordmark + Hairline Divider
-        launch {
-            delay(1250)
-            glintSweep.animateTo(1f, tween(1650, easing = LinearEasing))
-        }
-        launch {
-            delay(1320)
-            wordmarkProgress.animateTo(1f, tween(780, easing = smoothEase))
-        }
-        launch {
-            delay(1600)
-            dividerWidth.animateTo(1f, tween(600, easing = smoothEase))
-        }
-
-        // Stage 4: Creator Signature
-        launch {
-            delay(1920)
-            creatorAlpha.animateTo(1f, tween(750, easing = FastOutSlowInEasing))
-        }
-
-        // Stage 5: Hold & Silky Exit (~3.6s total)
-        delay(3200)
-        exitProgress.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
+        // Hold & Smooth Exit (~3.6s total)
+        delay(3220)
+        exitAnim.animateTo(1f, tween(400, easing = FastOutSlowInEasing))
         onFinished()
     }
 
-    val bgColor = if (isDark) Color(0xFF070B12) else Color(0xFFF8FAFC)
-    val hexPrimary = if (isDark) Color(0xFF1CB4F8) else Color(0xFF0284C7)
-    val hexGlint = if (isDark) Color(0xFFCCFBF1) else Color(0xFF38BDF8)
-    val topColor = if (isDark) Color(0xFF22B8FF) else Color(0xFF0EA5E9)
-    val leftTop = if (isDark) Color(0xFF47D1FF) else Color(0xFF38BDF8)
-    val leftBottom = if (isDark) Color(0xFF14A6F0) else Color(0xFF0284C7)
-    val rightTop = if (isDark) Color(0xFF7B6BFF) else Color(0xFF6366F1)
-    val rightBottom = if (isDark) Color(0xFF4F46E5) else Color(0xFF4338CA)
-    val titleColor = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
-    val mutedColor = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+    val bgColor = if (isDark) YonboxColors.DeepNavy else YonboxColors.OffWhite
+    val mintColor = if (isDark) YonboxColors.Mint else YonboxColors.LightAccent
+    val bodyColor = if (isDark) YonboxColors.OffWhite else YonboxColors.DeepNavy
+    val mutedColor = if (isDark) Color(0xFF91A3B3) else YonboxColors.Slate
 
-    val overallAlpha = (1f - exitProgress.value).coerceIn(0f, 1f)
-    val overallScale = 1f + exitProgress.value * 0.045f
+    val overallAlpha = (1f - exitAnim.value).coerceIn(0f, 1f)
+    val overallScale = 1f + exitAnim.value * 0.045f
 
     Box(
         modifier = Modifier
@@ -150,7 +145,6 @@ fun YonboxSplashScreen(
             .alpha(overallAlpha)
             .scale(overallScale)
     ) {
-        // Center Brand Mark + Wordmark
         Column(
             modifier = Modifier.align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -158,197 +152,118 @@ fun YonboxSplashScreen(
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(188.dp)
+                modifier = Modifier.size(230.dp)
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val cx = size.width / 2f
                     val cy = size.height / 2f
 
-                    // Soft radial halo behind mark
+                    // Ambient Mint Halo
                     if (haloAlpha.value > 0f) {
-                        val haloRadius = size.minDimension * 0.56f
+                        val haloR = size.minDimension * 0.56f
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    hexPrimary.copy(alpha = (if (isDark) 0.22f else 0.14f) * haloAlpha.value),
-                                    rightTop.copy(alpha = (if (isDark) 0.10f else 0.06f) * haloAlpha.value),
+                                    mintColor.copy(alpha = (if (isDark) 0.24f else 0.14f) * haloAlpha.value),
                                     Color.Transparent
                                 ),
                                 center = Offset(cx, cy),
-                                radius = haloRadius
+                                radius = haloR
                             ),
-                            radius = haloRadius,
+                            radius = haloR,
                             center = Offset(cx, cy)
                         )
                     }
 
-                    // Dual minimal expanding hairline ripples
+                    // Dual Expanding Hairline Ripples
                     if (ripple1.value in 0.01f..0.99f) {
                         drawCircle(
-                            color = hexPrimary.copy(alpha = (1f - ripple1.value) * 0.28f),
-                            radius = size.minDimension * (0.24f + ripple1.value * 0.30f),
+                            color = mintColor.copy(alpha = (1f - ripple1.value) * 0.3f),
+                            radius = size.minDimension * (0.22f + ripple1.value * 0.32f),
                             center = Offset(cx, cy),
-                            style = Stroke(width = 1.2.dp.toPx())
+                            style = Stroke(width = 1.3.dp.toPx())
                         )
                     }
                     if (ripple2.value in 0.01f..0.99f) {
                         drawCircle(
-                            color = rightTop.copy(alpha = (1f - ripple2.value) * 0.22f),
-                            radius = size.minDimension * (0.24f + ripple2.value * 0.34f),
+                            color = bodyColor.copy(alpha = (1f - ripple2.value) * 0.16f),
+                            radius = size.minDimension * (0.22f + ripple2.value * 0.36f),
                             center = Offset(cx, cy),
                             style = Stroke(width = 1.dp.toPx())
                         )
                     }
 
-                    // Draw 108x108 SVG mark centered inside 136dp inner box
-                    val markSize = size.minDimension * 0.72f
-                    val ox = (size.width - markSize) / 2f
-                    val oy = (size.height - markSize) / 2f
-                    val s = markSize / 108f
+                    val avail = size.minDimension * 0.84f
+                    val s = avail / 500f
+                    val ox = (size.width - 500f * s) / 2f
+                    val oy = (size.height - 360f * s) / 2f
 
-                    fun px(x: Float) = ox + x * s
-                    fun py(y: Float) = oy + y * s
-
-                    val hexPath = Path().apply {
-                        moveTo(px(50.1f), py(26.25f))
-                        quadraticTo(px(54f), py(24f), px(57.9f), py(26.25f))
-                        lineTo(px(76.1f), py(36.75f))
-                        quadraticTo(px(80f), py(39f), px(80f), py(43.5f))
-                        lineTo(px(80f), py(64.5f))
-                        quadraticTo(px(80f), py(69f), px(76.1f), py(71.25f))
-                        lineTo(px(57.9f), py(81.75f))
-                        quadraticTo(px(54f), py(84f), px(50.1f), py(81.75f))
-                        lineTo(px(31.9f), py(71.25f))
-                        quadraticTo(px(28f), py(69f), px(28f), py(64.5f))
-                        lineTo(px(28f), py(43.5f))
-                        quadraticTo(px(28f), py(39f), px(31.9f), py(36.75f))
-                        close()
-                    }
-
-                    val measure = PathMeasure().apply { setPath(hexPath, forceClosed = true) }
-                    val totalLen = measure.length
-                    val strokeW = 4.5f * s
-
-                    if (hexDraw.value >= 0.998f) {
-                        drawPath(
-                            path = hexPath,
-                            brush = Brush.linearGradient(
-                                colors = listOf(hexPrimary, topColor, rightTop),
-                                start = Offset(px(28f), py(24f)),
-                                end = Offset(px(80f), py(84f))
-                            ),
-                            style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                        )
-                    } else if (hexDraw.value > 0f) {
-                        val partial = Path()
-                        measure.getSegment(0f, totalLen * hexDraw.value, partial, true)
-                        drawPath(
-                            path = partial,
-                            color = hexPrimary,
-                            style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                        )
-                    }
-
-                    // Energy glint sweep around hexagon perimeter
-                    if (glintSweep.value in 0.01f..0.99f && totalLen > 0f) {
-                        val glintLen = totalLen * 0.22f
-                        val startD = totalLen * glintSweep.value
-                        val endD = startD + glintLen
-                        val gPath = Path()
-                        if (endD <= totalLen) {
-                            measure.getSegment(startD, endD, gPath, true)
-                        } else {
-                            measure.getSegment(startD, totalLen, gPath, true)
-                            measure.getSegment(0f, endD - totalLen, gPath, true)
+                    // Layer 3: Silhouette + Gamepad Headset (back layer)
+                    val cP = charAnim.value.coerceIn(0f, 1f)
+                    if (cP > 0.01f) {
+                        val dy = (1f - cP) * 26f
+                        withTransform({
+                            translate(left = ox, top = oy + dy * s)
+                            scale(s, s, pivot = Offset.Zero)
+                        }) {
+                            drawPath(silhouettePath, color = bodyColor.copy(alpha = 0.9f * cP))
+                            drawPath(gamepadPath, color = bodyColor.copy(alpha = cP))
                         }
-                        val fadeEnv = kotlin.math.sin(glintSweep.value * Math.PI).toFloat().coerceIn(0f, 1f)
-                        drawPath(
-                            path = gPath,
-                            color = hexGlint.copy(alpha = 0.92f * fadeEnv),
-                            style = Stroke(width = strokeW * 0.9f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                        )
                     }
 
-                    // Top Isometric V Ribbon (slides down cleanly from above)
-                    val tP = topRibbon.value
-                    if (tP > 0.01f) {
-                        val dy = (1f - tP) * -10f * s
-                        val alpha = tP.coerceIn(0f, 1f)
-                        val p = Path().apply {
-                            moveTo(px(37.0f), py(40.5f) + dy)
-                            lineTo(px(40.5f), py(38.5f) + dy)
-                            lineTo(px(54.0f), py(46.3f) + dy)
-                            lineTo(px(67.5f), py(38.5f) + dy)
-                            lineTo(px(71.0f), py(40.5f) + dy)
-                            lineTo(px(54.0f), py(50.3f) + dy)
-                            close()
+                    // Layer 2: Letter B
+                    val bP = bAnim.value
+                    if (bP > 0.01f) {
+                        val dx = (1f - bP) * 44f
+                        val bAlpha = bP.coerceIn(0f, 1f)
+                        withTransform({
+                            translate(left = ox + dx * s, top = oy)
+                            scale(s, s, pivot = Offset.Zero)
+                        }) {
+                            drawPath(letterBPath, color = bodyColor.copy(alpha = bAlpha))
                         }
-                        drawPath(path = p, color = topColor.copy(alpha = alpha))
                     }
 
-                    // Left-Bottom Isometric Ribbon (slides along 30° axis from bottom-left)
-                    val lP = leftRibbon.value
-                    if (lP > 0.01f) {
-                        val dx = (1f - lP) * -9f * s
-                        val dy = (1f - lP) * 5.2f * s
-                        val alpha = lP.coerceIn(0f, 1f)
-                        val p = Path().apply {
-                            moveTo(px(35.5f) + dx, py(43.3f) + dy)
-                            lineTo(px(52.2f) + dx, py(53.0f) + dy)
-                            lineTo(px(52.2f) + dx, py(72.5f) + dy)
-                            lineTo(px(48.4f) + dx, py(70.3f) + dy)
-                            lineTo(px(48.4f) + dx, py(55.2f) + dy)
-                            lineTo(px(35.5f) + dx, py(47.7f) + dy)
-                            close()
+                    // Layer 4: Speed Orbit & Highlight
+                    val oP = orbitAnim.value
+                    if (oP > 0.01f) {
+                        val oAlpha = oP.coerceIn(0f, 1f)
+                        val oScale = 0.86f + 0.14f * oP
+                        withTransform({
+                            scale(oScale, oScale, pivot = Offset(cx, cy + 40f * s))
+                            translate(left = ox, top = oy)
+                            scale(s, s, pivot = Offset.Zero)
+                        }) {
+                            drawPath(speedHighlightPath, color = bodyColor.copy(alpha = 0.78f * oAlpha))
+                            drawPath(speedOrbitPath, color = mintColor.copy(alpha = oAlpha))
                         }
-                        drawPath(
-                            path = p,
-                            brush = Brush.verticalGradient(
-                                colors = listOf(leftTop.copy(alpha = alpha), leftBottom.copy(alpha = alpha)),
-                                startY = py(43f),
-                                endY = py(73f)
-                            )
-                        )
                     }
 
-                    // Right-Bottom Isometric Ribbon (slides along 30° axis from bottom-right)
-                    val rP = rightRibbon.value
-                    if (rP > 0.01f) {
-                        val dx = (1f - rP) * 9f * s
-                        val dy = (1f - rP) * 5.2f * s
-                        val alpha = rP.coerceIn(0f, 1f)
-                        val p = Path().apply {
-                            moveTo(px(72.5f) + dx, py(43.3f) + dy)
-                            lineTo(px(55.8f) + dx, py(53.0f) + dy)
-                            lineTo(px(55.8f) + dx, py(72.5f) + dy)
-                            lineTo(px(59.6f) + dx, py(70.3f) + dy)
-                            lineTo(px(59.6f) + dx, py(55.2f) + dy)
-                            lineTo(px(72.5f) + dx, py(47.7f) + dy)
-                            close()
+                    // Layer 1: Mint Letter Y (front hero accent)
+                    val yP = yAnim.value
+                    if (yP > 0.01f) {
+                        val dx = (1f - yP) * -42f
+                        val dy = (1f - yP) * -28f
+                        val yAlpha = yP.coerceIn(0f, 1f)
+                        withTransform({
+                            translate(left = ox + dx * s, top = oy + dy * s)
+                            scale(s, s, pivot = Offset.Zero)
+                        }) {
+                            drawPath(letterYPath, color = mintColor.copy(alpha = yAlpha))
                         }
-                        drawPath(
-                            path = p,
-                            brush = Brush.linearGradient(
-                                colors = listOf(rightTop.copy(alpha = alpha), rightBottom.copy(alpha = alpha)),
-                                start = Offset(px(72f), py(43f)),
-                                end = Offset(px(56f), py(73f))
-                            )
-                        )
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Wordmark "YONBOX" with contracting letter-spacing
-            val wm = wordmarkProgress.value
-            val spacingSp = (11f - 6.5f * wm).sp
+            val wm = wordmarkAnim.value
             Text(
                 text = "YONBOX",
                 fontSize = 24.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = spacingSp,
-                color = titleColor,
+                letterSpacing = (11f - 6.5f * wm).sp,
+                color = bodyColor,
                 modifier = Modifier
                     .offset(y = ((1f - wm) * 10f).dp)
                     .alpha(wm.coerceIn(0f, 1f))
@@ -356,28 +271,26 @@ fun YonboxSplashScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Expanding gradient hairline divider
             Box(
                 modifier = Modifier
-                    .width((48f * dividerWidth.value).dp)
+                    .width((52f * dividerAnim.value).dp)
                     .height(2.dp)
                     .clip(RoundedCornerShape(999.dp))
                     .background(
                         Brush.horizontalGradient(
-                            colors = listOf(hexPrimary, rightTop)
+                            colors = listOf(mintColor, mintColor.copy(alpha = 0.35f))
                         )
                     )
             )
         }
 
-        // Bottom Creator Signature
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(bottom = 36.dp)
-                .alpha(creatorAlpha.value.coerceIn(0f, 1f))
-                .offset(y = ((1f - creatorAlpha.value) * 8f).dp),
+                .alpha(creatorAnim.value.coerceIn(0f, 1f))
+                .offset(y = ((1f - creatorAnim.value) * 8f).dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
@@ -392,7 +305,7 @@ fun YonboxSplashScreen(
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.4.sp,
-                color = titleColor
+                color = bodyColor
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
