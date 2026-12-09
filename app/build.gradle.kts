@@ -15,8 +15,8 @@ android {
         applicationId = "id.yonbox.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.1.0-beta.4"
+        versionCode = 14
+        versionName = "0.1.0-beta.5"
 
         buildConfigField("String", "GITHUB_OWNER", "\"arisynn\"")
         buildConfigField("String", "GITHUB_REPO", "\"yonbox\"")

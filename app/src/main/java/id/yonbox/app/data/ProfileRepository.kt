@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import id.yonbox.app.domain.UltraBatterySnapshot
 import id.yonbox.app.shell.BackendPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +37,9 @@ class ProfileRepository(private val appContext: Context) {
 
     private val _backendPreference = MutableStateFlow(loadBackendPreference())
     val backendPreference: StateFlow<BackendPreference> = _backendPreference.asStateFlow()
+
+    private val _ultraBattery = MutableStateFlow(loadUltraBatterySnapshot())
+    val ultraBattery: StateFlow<UltraBatterySnapshot> = _ultraBattery.asStateFlow()
 
     private fun loadProfiles(): List<AppProfile> {
         val raw = prefs.getString(KEY_PROFILES, null) ?: return emptyList()
@@ -138,6 +142,21 @@ class ProfileRepository(private val appContext: Context) {
         prefs.edit().putString(KEY_BACKEND, pref.name).apply()
     }
 
+    private fun loadUltraBatterySnapshot(): UltraBatterySnapshot {
+        val raw = prefs.getString(KEY_ULTRA_BATTERY, null) ?: return UltraBatterySnapshot()
+        return runCatching { json.decodeFromString<UltraBatterySnapshot>(raw) }.getOrDefault(UltraBatterySnapshot())
+    }
+
+    fun saveUltraBatterySnapshot(snapshot: UltraBatterySnapshot) {
+        _ultraBattery.value = snapshot
+        prefs.edit().putString(KEY_ULTRA_BATTERY, json.encodeToString(snapshot)).apply()
+    }
+
+    fun clearUltraBatterySnapshot() {
+        _ultraBattery.value = UltraBatterySnapshot()
+        prefs.edit().remove(KEY_ULTRA_BATTERY).apply()
+    }
+
     suspend fun loadLaunchableApps(): List<InstalledAppInfo> = withContext(Dispatchers.IO) {
         val pm = appContext.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -181,6 +200,7 @@ class ProfileRepository(private val appContext: Context) {
         private const val KEY_WHITELIST = "whitelist_json"
         private const val KEY_THEME = "theme_mode"
         private const val KEY_BACKEND = "backend_pref"
+        private const val KEY_ULTRA_BATTERY = "ultra_battery_snapshot_json"
 
         val PROTECTED_PACKAGES = setOf(
             "id.yonbox.app",

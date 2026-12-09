@@ -25,3 +25,7 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 -keep class id.yonbox.app.update.** { *; }
+-keep class id.yonbox.app.domain.UltraBatteryOptions { *; }
+-keep class id.yonbox.app.domain.UltraBatterySnapshot { *; }
+-keep class id.yonbox.app.domain.UltraBatteryOptions$Companion { *; }
+-keep class id.yonbox.app.domain.UltraBatterySnapshot$Companion { *; }

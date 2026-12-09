@@ -69,6 +69,7 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
     val hiddenPackages = repository.hiddenPackages
     val whitelist = repository.whitelist
     val themeMode = repository.themeMode
+    val ultraBattery = repository.ultraBattery
     val logs = hybrid.logs
 
     val signingSha256: String by lazy { readAppSigningSha256() }
@@ -403,6 +404,29 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         }
         refreshDisplayTelemetryOnly()
         res
+    }
+
+    fun activateUltraBattery(options: id.yonbox.app.domain.UltraBatteryOptions) = runBusy("Mengaktifkan Hemat Ultra Pro Max...") {
+        val res = controller.activateUltraBattery(options)
+        if (res.success) _activeSystemSessionLabel.value = "Hemat Ultra"
+        refreshDisplayTelemetryOnly()
+        res
+    }
+
+    fun deactivateUltraBattery() = runBusy("Memulihkan dari Hemat Ultra...") {
+        val res = controller.deactivateUltraBattery()
+        if (res.success) {
+            _activeSystemSessionLabel.value = null
+            _focusDndActive.value = false
+            _brightnessLocked.value = false
+            _fastAnimationsActive.value = false
+        }
+        refreshDisplayTelemetryOnly()
+        res
+    }
+
+    fun allowFrozenApp(packageName: String) = runBusy("Mencairkan & membuka app...") {
+        controller.allowSingleFrozenApp(packageName, launchAfter = true)
     }
 
     fun refreshThermalAndPing() {

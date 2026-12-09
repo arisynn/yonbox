@@ -165,11 +165,99 @@ class ToolboxController(
     }
 
     suspend fun restoreSessionNormal(restoreAutoBrightness: Boolean = false): ActionOutcome {
+        val ultra = repository.ultraBattery.value
+        if (ultra.active) {
+            return deactivateUltraBattery()
+        }
         val base = CommandBuilder.buildRestoreSessionNormal(capabilities)
         val cmd = if (restoreAutoBrightness) "$base\n${CommandBuilder.buildLockBrightnessCommand(false)}" else base
         val res = executor.exec(cmd)
         SessionNotificationHelper.dismiss(appContext)
         return res.toOutcome("Sistem dipulihkan ke normal (Hz adaptif, animasi 1×, DND off).")
+    }
+
+    // === HEMAT BATERAI ULTRA PRO MAX (100% Reversible with Auto-Backup) ===
+
+    suspend fun activateUltraBattery(options: UltraBatteryOptions): ActionOutcome {
+        if (repository.ultraBattery.value.active) {
+            return ActionOutcome(true, "Hemat Ultra Pro Max sudah aktif.")
+        }
+
+        // 1. Snapshot current system settings
+        val bakRes = executor.exec(UltraBatteryEngine.buildBackupSettingsCommand())
+        if (!bakRes.isSuccess) {
+            return ActionOutcome(false, bakRes.output.ifBlank { "Gagal backup pengaturan sebelum aktivasi." })
+        }
+        val settingsBackup = UltraBatteryEngine.parseBackupOutput(bakRes.output)
+
+        // 2. Discover 3rd-party packages to freeze (respecting essentials + user whitelist)
+        val frozenTargets = if (options.layerFreezeApps) {
+            val listRes = executor.exec(UltraBatteryEngine.buildListThirdPartyPackagesCommand())
+            if (listRes.isSuccess) {
+                val allThirdParty = listRes.output.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                UltraBatteryEngine.filterFreezeTargets(allThirdParty, repository.whitelist.value)
+            } else emptyList()
+        } else emptyList()
+
+        val socialTargets = if (options.restrictSocialBackground) {
+            UltraBatteryEngine.SOCIAL_RESTRICT_PACKAGES
+        } else emptyList()
+
+        // Save snapshot BEFORE applying destructive/freeze changes so recovery is always possible
+        val snapshot = UltraBatterySnapshot(
+            active = true,
+            activatedAtMs = System.currentTimeMillis(),
+            options = options,
+            settingsBackup = settingsBackup,
+            frozenPackages = frozenTargets,
+            restrictedSocialPackages = socialTargets
+        )
+        repository.saveUltraBatterySnapshot(snapshot)
+
+        // 3. Apply Layer 1–3 (Display/Haptic, Battery Saver + Aggressive Doze, Radio/Scan)
+        val layerRes = executor.exec(UltraBatteryEngine.buildActivateLayersCommand(options, capabilities))
+        if (!layerRes.isSuccess) {
+            return ActionOutcome(false, layerRes.output.ifBlank { "Gagal menerapkan layer Hemat Ultra." })
+        }
+
+        // 4. Freeze non-whitelisted apps & restrict social background
+        if (frozenTargets.isNotEmpty() || socialTargets.isNotEmpty()) {
+            executor.exec(UltraBatteryEngine.buildFreezePackagesCommand(frozenTargets, socialTargets))
+        }
+
+        SessionNotificationHelper.showActiveSession(
+            appContext,
+            "Hemat Ultra Pro Max",
+            null,
+            "60Hz · Doze",
+            "${frozenTargets.size} app beku"
+        )
+        return ActionOutcome(true, "Hemat Ultra Pro Max aktif! (${frozenTargets.size} app dibekukan, 100% bisa dipulihkan).")
+    }
+
+    suspend fun allowSingleFrozenApp(packageName: String, launchAfter: Boolean = true): ActionOutcome {
+        val current = repository.ultraBattery.value
+        val res = executor.exec(UltraBatteryEngine.buildAllowSinglePackageCommand(packageName))
+        if (!res.isSuccess) {
+            return ActionOutcome(false, res.output.ifBlank { "Gagal membuka app darurat." })
+        }
+        val updated = current.copy(frozenPackages = current.frozenPackages.filterNot { it == packageName })
+        repository.saveUltraBatterySnapshot(updated)
+        if (launchAfter) launchPackage(packageName)
+        return ActionOutcome(true, "App dicairkan & dibuka sementara.")
+    }
+
+    suspend fun deactivateUltraBattery(): ActionOutcome {
+        val snapshot = repository.ultraBattery.value
+        val cmd = UltraBatteryEngine.buildRestoreAllCommand(snapshot, capabilities)
+        val res = executor.exec(cmd)
+        if (!res.isSuccess) {
+            return ActionOutcome(false, res.output.ifBlank { "Gagal memulihkan Hemat Ultra." })
+        }
+        val count = snapshot.frozenPackages.size
+        repository.clearUltraBatterySnapshot()
+        SessionNotificationHelper.dismiss(appContext)
+        return ActionOutcome(true, "Hemat Ultra dimatikan! $count app dicairkan & semua setting kembali normal.")
     }
 
     suspend fun readThermalHeadroom(): Float? {

@@ -15,21 +15,34 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -44,18 +57,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.yonbox.app.data.ProfileRepository
+import id.yonbox.app.domain.UltraBatteryOptions
 import id.yonbox.app.ui.YonboxViewModel
 import id.yonbox.app.ui.components.YonboxIcons
 import id.yonbox.app.ui.theme.YonboxColors
 import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun SessionScreen(vm: YonboxViewModel) {
     val telemetry by vm.telemetry.collectAsState()
     val whitelist by vm.whitelist.collectAsState()
+    val ultraState by vm.ultraBattery.collectAsState()
+    val installedApps by vm.installedApps.collectAsState()
     val isBusy by vm.isBusy.collectAsState()
     val focusDnd by vm.focusDndActive.collectAsState()
     val brightnessLocked by vm.brightnessLocked.collectAsState()
@@ -66,6 +83,8 @@ fun SessionScreen(vm: YonboxViewModel) {
 
     var selectedHz by remember { mutableIntStateOf(supportedRates.maxOrNull() ?: 60) }
     var whitelistExpanded by remember { mutableStateOf(false) }
+    var showUltraSheet by remember { mutableStateOf(false) }
+    var showFrozenPicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         vm.refreshThermalAndPing()
@@ -86,7 +105,7 @@ fun SessionScreen(vm: YonboxViewModel) {
 
     val isCoolActive = activeSessionLabel?.startsWith("Adem") == true
     val isBoostActive = activeSessionLabel?.startsWith("Booster") == true
-    val isNormalActive = activeSessionLabel == null
+    val isNormalActive = activeSessionLabel == null && !ultraState.active
     val hasAnySystemTweak = !isNormalActive || focusDnd || brightnessLocked || fastAnim
 
     LazyColumn(
@@ -115,7 +134,7 @@ fun SessionScreen(vm: YonboxViewModel) {
                             )
                         }
                         MinimalBadge(
-                            text = activeSessionLabel ?: "Normal",
+                            text = if (ultraState.active) "Hemat Ultra" else (activeSessionLabel ?: "Normal"),
                             isSuccess = !isNormalActive
                         )
                         Spacer(modifier = Modifier.width(4.dp))
@@ -126,7 +145,6 @@ fun SessionScreen(vm: YonboxViewModel) {
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // 4-Tile Clean Telemetry Strip with official Yonbox SVG icons
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -191,7 +209,92 @@ fun SessionScreen(vm: YonboxViewModel) {
             }
         }
 
-        // 2. Refresh Rate & 3 Tactile System Mode Cards (Normal / Adem / Booster)
+        // 2. HEMAT BATERAI ULTRA PRO MAX CARD (4-Layer Reversible + App Freeze + Emergency Unfreeze)
+        item {
+            val active = ultraState.active
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (active) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                } else {
+                    MaterialTheme.colorScheme.surface
+                },
+                border = BorderStroke(
+                    width = if (active) 1.5.dp else 1.dp,
+                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                )
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            YonboxIcons.Battery,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(21.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Hemat Baterai Ultra Pro Max", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = if (active) {
+                                    "Aktif · ${ultraState.frozenPackages.size} app dibekukan · Backup tersimpan"
+                                } else {
+                                    "60Hz · AMOLED Dark · Aggressive Doze · Bekukan app (100% reversibel)"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (active) {
+                            MinimalBadge(text = "AKTIF", isSuccess = true)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    if (active) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (ultraState.frozenPackages.isNotEmpty()) {
+                                FilledTonalButton(
+                                    onClick = { showFrozenPicker = true },
+                                    enabled = !isBusy,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text("Buka 1 App (${ultraState.frozenPackages.size})", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                            Button(
+                                onClick = { vm.deactivateUltraBattery() },
+                                enabled = !isBusy,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(YonboxIcons.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Matikan & Pulihkan", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    } else {
+                        Button(
+                            onClick = { showUltraSheet = true },
+                            enabled = !isBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(YonboxIcons.Bolt, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Atur & Aktifkan Hemat Ultra")
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Refresh Rate & 3 Tactile System Mode Cards (Normal / Adem / Booster)
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -271,7 +374,7 @@ fun SessionScreen(vm: YonboxViewModel) {
             }
         }
 
-        // 3. 2x2 Interactive Focus & Anti-Lag System Utility Grid
+        // 4. 2x2 Interactive Focus & Anti-Lag System Utility Grid
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -331,7 +434,7 @@ fun SessionScreen(vm: YonboxViewModel) {
             }
         }
 
-        // 4. Collapsible Whitelist Dropdown
+        // 5. Collapsible Whitelist Dropdown
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -355,9 +458,9 @@ fun SessionScreen(vm: YonboxViewModel) {
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Whitelist Pembersih (${whitelist.size})", style = MaterialTheme.typography.titleSmall)
+                            Text("Whitelist Pembersih & Ultra (${whitelist.size})", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = "App musik & penting yang tidak ikut ditutup",
+                                text = "App musik & penting yang tidak ditutup/dibekukan",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -405,7 +508,7 @@ fun SessionScreen(vm: YonboxViewModel) {
             }
         }
 
-        // 5. Restore All System Controls Button
+        // 6. Restore All System Controls Button
         if (hasAnySystemTweak) {
             item {
                 Button(
@@ -425,6 +528,218 @@ fun SessionScreen(vm: YonboxViewModel) {
             }
         }
     }
+
+    if (showUltraSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showUltraSheet = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            UltraBatterySetupSheet(
+                initial = ultraState.options,
+                onActivate = { chosen ->
+                    showUltraSheet = false
+                    vm.activateUltraBattery(chosen)
+                }
+            )
+        }
+    }
+
+    if (showFrozenPicker) {
+        val labels = remember(installedApps) { installedApps.associate { it.packageName to it.label } }
+        FrozenAppsDialog(
+            frozenPackages = ultraState.frozenPackages,
+            labelLookup = labels,
+            onDismiss = { showFrozenPicker = false },
+            onAllowAndOpen = { pkg ->
+                showFrozenPicker = false
+                vm.allowFrozenApp(pkg)
+            }
+        )
+    }
+}
+
+@Composable
+private fun UltraBatterySetupSheet(
+    initial: UltraBatteryOptions,
+    onActivate: (UltraBatteryOptions) -> Unit
+) {
+    var layerDisplay by remember { mutableStateOf(initial.layerDisplayHaptic) }
+    var layerSaver by remember { mutableStateOf(initial.layerSaverAndDoze) }
+    var layerRadio by remember { mutableStateOf(initial.layerRadioScanOff) }
+    var keepBt by remember { mutableStateOf(initial.keepBluetoothOn) }
+    var layerFreeze by remember { mutableStateOf(initial.layerFreezeApps) }
+    var restrictSocial by remember { mutableStateOf(initial.restrictSocialBackground) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text("Hemat Baterai Ultra Pro Max", style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = "Semua pengaturan awal di-backup otomatis sebelum aktif. Resolusi layar tidak diubah agar tampilan app lain tetap aman.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+        UltraOptionSwitch(
+            title = "Layer 1 · Layar & Haptic",
+            subtitle = "60Hz, Dark Mode AMOLED, Animasi 0×, Timeout 30s, AOD & getar off",
+            checked = layerDisplay,
+            onCheckedChange = { layerDisplay = it }
+        )
+        UltraOptionSwitch(
+            title = "Layer 2 · Battery Saver + Aggressive Doze",
+            subtitle = "Battery Saver sistem + Quick Doze 15 detik + buffer log hemat",
+            checked = layerSaver,
+            onCheckedChange = { layerSaver = it }
+        )
+        UltraOptionSwitch(
+            title = "Layer 3 · Radio & Scan Sensor",
+            subtitle = "Matikan scan Wi-Fi/BLE latar, GPS/Lokasi, NFC & mobile data always-on",
+            checked = layerRadio,
+            onCheckedChange = { layerRadio = it }
+        )
+        if (layerRadio) {
+            UltraOptionSwitch(
+                title = "Jaga Bluetooth Tetap Nyala",
+                subtitle = "Aktifkan jika sedang memakai TWS / earphone Bluetooth",
+                checked = keepBt,
+                onCheckedChange = { keepBt = it }
+            )
+        }
+        UltraOptionSwitch(
+            title = "Layer 4 · Bekukan App Non-Whitelist",
+            subtitle = "Suspend + standby restricted untuk app selain WA, Telegram, Musik & Whitelist",
+            checked = layerFreeze,
+            onCheckedChange = { layerFreeze = it }
+        )
+        UltraOptionSwitch(
+            title = "Batasi Background Sosmed",
+            subtitle = "IG, X, TikTok tetap bisa dibuka normal tapi tidak boros di background",
+            checked = restrictSocial,
+            onCheckedChange = { restrictSocial = it }
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Button(
+            onClick = {
+                onActivate(
+                    UltraBatteryOptions(
+                        layerDisplayHaptic = layerDisplay,
+                        layerSaverAndDoze = layerSaver,
+                        layerRadioScanOff = layerRadio,
+                        keepBluetoothOn = keepBt,
+                        layerFreezeApps = layerFreeze,
+                        restrictSocialBackground = restrictSocial
+                    )
+                )
+            },
+            enabled = layerDisplay || layerSaver || layerRadio || layerFreeze || restrictSocial,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Icon(YonboxIcons.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Aktifkan Hemat Ultra Pro Max")
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun UltraOptionSwitch(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun FrozenAppsDialog(
+    frozenPackages: List<String>,
+    labelLookup: Map<String, String>,
+    onDismiss: () -> Unit,
+    onAllowAndOpen: (String) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(frozenPackages, query, labelLookup) {
+        val q = query.trim().lowercase()
+        frozenPackages.filter { pkg ->
+            val label = labelLookup[pkg].orEmpty()
+            q.isEmpty() || pkg.lowercase().contains(q) || label.lowercase().contains(q)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Buka 1 App Darurat") },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Cari app yang dibekukan...") },
+                    leadingIcon = { Icon(YonboxIcons.Search, contentDescription = null, modifier = Modifier.size(17.dp)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(filtered, key = { it }) { pkg ->
+                        val label = labelLookup[pkg] ?: pkg
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onAllowAndOpen(pkg) }
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AppIconBitmap(packageName = pkg, size = 32.dp)
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(pkg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            MinimalBadge(text = "Buka", highlighted = true)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Tutup") }
+        }
+    )
 }
 
 @Composable
