@@ -217,7 +217,7 @@ private fun YonboxConsoleScreen(
     }
 
     LaunchedEffect(Unit) {
-        allInstalledApps = app.repository.loadLaunchableApps(forceRefresh = true)
+        allInstalledApps = app.repository.loadLaunchableApps()
     }
 
     LaunchedEffect(Unit) {
@@ -1250,11 +1250,13 @@ private fun ConsoleProfileDialog(
 
     val resolvedPreview = remember(smartMode, downscale, fpsTarget, telemetry) {
         SmartModeEngine.resolve(
-            mode = smartMode,
-            capabilities = capabilities,
-            telemetry = telemetry,
-            manualDownscale = downscale,
-            manualFps = fpsTarget
+            profile = profile.copy(
+                smartMode = smartMode,
+                downscale = downscale,
+                fpsTarget = fpsTarget
+            ),
+            caps = capabilities,
+            telemetry = telemetry
         )
     }
 
@@ -1333,7 +1335,7 @@ private fun ConsoleProfileDialog(
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Text(
-                            text = "Preview: ${resolvedPreview.downscale.shortLabel} · ${resolvedPreview.fps.label}",
+                            text = "Preview: ${resolvedPreview.downscale.shortLabel} · ${resolvedPreview.fpsTarget.label}",
                             color = Color.White,
                             fontWeight = FontWeight.SemiBold
                         )

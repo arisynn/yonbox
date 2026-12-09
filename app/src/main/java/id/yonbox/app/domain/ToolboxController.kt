@@ -353,7 +353,7 @@ class ToolboxController(
         }
         val parsed = ConsoleModeEngine.parseBackupOutput(bakRes.output)
 
-        val apps = repository.loadLaunchableApps(forceRefresh = false)
+        val apps = repository.loadLaunchableApps()
         val gamePkgs = apps.filter { it.isGame }.map { it.packageName }.toSet()
         val allowedPackages = (gamePkgs + options.keepBackgroundPackages + options.extraConsoleShelfPackages + "id.yonbox.app")
 

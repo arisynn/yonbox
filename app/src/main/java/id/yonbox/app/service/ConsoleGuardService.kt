@@ -140,7 +140,7 @@ class ConsoleGuardService : Service() {
     private suspend fun refreshGamePackagesIfNeeded(app: YonboxApp) {
         val now = System.currentTimeMillis()
         if (cachedGamePackages.isEmpty() || now - lastGameRefreshMs > GAME_CACHE_REFRESH_MS) {
-            val apps = app.repository.loadLaunchableApps(forceRefresh = false)
+            val apps = app.repository.loadLaunchableApps()
             cachedGamePackages.clear()
             apps.filter { it.isGame }.forEach { cachedGamePackages.add(it.packageName) }
             lastGameRefreshMs = now
