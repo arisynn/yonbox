@@ -59,6 +59,7 @@ fun SessionScreen(vm: YonboxViewModel) {
     val whitelist by vm.whitelist.collectAsState()
     val isBusy by vm.isBusy.collectAsState()
     val focusDnd by vm.focusDndActive.collectAsState()
+    val activeSessionLabel by vm.activeSystemSessionLabel.collectAsState()
     val caps = vm.capabilities
     val supportedRates = caps.supportedRefreshRates
 
@@ -162,7 +163,7 @@ fun SessionScreen(vm: YonboxViewModel) {
             }
         }
 
-        // 2. Refresh Rate & Thermal Mode Controls
+        // 2. Refresh Rate & Thermal Mode Controls (Strictly System-Wide, Separate from Per-App Beranda)
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -170,10 +171,19 @@ fun SessionScreen(vm: YonboxViewModel) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Kontrol Sesi Main", style = MaterialTheme.typography.titleSmall)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Kontrol Sistem (Sesi Main)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        MinimalBadge(
+                            text = activeSessionLabel ?: "Normal",
+                            isSuccess = activeSessionLabel != null
+                        )
+                    }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Pilih Hz target layar (${supportedRates.joinToString(" / ") { "${it}Hz" }})",
+                        text = "Mengatur layar & sistem secara global (terpisah dari profil game di Beranda).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

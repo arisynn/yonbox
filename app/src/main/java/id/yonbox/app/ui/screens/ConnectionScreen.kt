@@ -2,11 +2,13 @@ package id.yonbox.app.ui.screens
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,19 +19,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.DeveloperMode
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.LinkOff
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,21 +51,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import id.yonbox.app.shell.ActiveBackend
 import id.yonbox.app.shell.AdbState
-import id.yonbox.app.shell.BackendPreference
 import id.yonbox.app.shell.ShizukuState
 import id.yonbox.app.ui.YonboxViewModel
 import id.yonbox.app.ui.theme.YonboxColors
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ConnectionScreen(vm: YonboxViewModel) {
     val context = LocalContext.current
-    val preference by vm.backendPreference.collectAsState()
+    val activeBackend by vm.activeBackend.collectAsState()
     val shizukuState by vm.shizuku.state.collectAsState()
     val shizukuUid by vm.shizuku.uid.collectAsState()
     val adbState by vm.wirelessAdb.state.collectAsState()
@@ -71,6 +76,9 @@ fun ConnectionScreen(vm: YonboxViewModel) {
     val logs by vm.logs.collectAsState()
     val isBusy by vm.isBusy.collectAsState()
     val caps = vm.capabilities
+
+    var manualExpanded by remember { mutableStateOf(false) }
+    var logsExpanded by remember { mutableStateOf(false) }
 
     var pairHost by remember { mutableStateOf("127.0.0.1") }
     var pairPort by remember { mutableStateOf("") }
@@ -98,86 +106,275 @@ fun ConnectionScreen(vm: YonboxViewModel) {
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Hybrid Mode Selector
         item {
+            Text(
+                text = "Pilih salah satu metode koneksi di bawah.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
+        }
+
+        // 1. Koneksi Langsung (Direct Connect with Shizuku-style Notification Pairing + Step-by-Step Guide)
+        item {
+            val isDirectActive = adbState == AdbState.CONNECTED
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (activeBackend == ActiveBackend.WIRELESS_ADB) {
+                        YonboxColors.Emerald.copy(alpha = 0.5f)
+                    } else {
+                        MaterialTheme.colorScheme.outline
+                    }
+                )
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Mode Koneksi Hybrid", style = MaterialTheme.typography.titleSmall)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Auto memakai Shizuku bila aktif, atau langsung fallback ke Wireless ADB mandiri.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(
-                            BackendPreference.AUTO to "Auto (Hybrid)",
-                            BackendPreference.SHIZUKU to "Shizuku",
-                            BackendPreference.WIRELESS_ADB to "Wireless ADB"
-                        ).forEach { (pref, label) ->
-                            FilterChip(
-                                selected = preference == pref,
-                                onClick = { vm.setBackendPreference(pref) },
-                                label = { Text(label) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Outlined.Bolt,
+                            contentDescription = null,
+                            tint = if (isDirectActive) YonboxColors.Emerald else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Koneksi Langsung", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = adbState.label,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isDirectActive) YonboxColors.Emerald else MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                        if (activeBackend == ActiveBackend.WIRELESS_ADB) {
+                            MinimalBadge(text = "Aktif", isSuccess = true)
+                        }
+                    }
+
+                    adbError?.let { err ->
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Clean Step-by-Step Guide
+                    if (caps.supportsWirelessPairing) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StepGuideRow("1", "Tap \"Pairing via Notifikasi\" untuk membuka Opsi Pengembang.")
+                            StepGuideRow("2", "Aktifkan Debugging Nirkabel (Wireless Debugging), lalu ketuk \"Pasangkan perangkat dengan kode\".")
+                            StepGuideRow("3", "Tarik panel notifikasi → ketuk \"Masukkan Kode Pairing\" di notifikasi Yonbox → ketik 6 digit kode.")
+                            StepGuideRow("4", "Selesai! Lain kali cukup aktifkan Wireless Debugging lalu tap \"Hubungkan\".")
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StepGuideRow("1", "Aktifkan USB Debugging di Opsi Pengembang (Android ${caps.androidRelease}).")
+                            StepGuideRow("2", "Jalankan \"adb tcpip 5555\" dari PC sekali, lalu tap \"Hubungkan\".")
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    if (caps.supportsWirelessPairing) {
+                        Button(
+                            onClick = {
+                                vm.startNotificationPairing()
+                                runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                                }
+                            },
+                            enabled = !isBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Outlined.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Pairing via Notifikasi")
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(
+                            onClick = { vm.connectDirectAuto() },
+                            enabled = !isBusy,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Outlined.Link, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (isDirectActive) "Hubungkan Ulang" else "Hubungkan")
+                        }
+                        if (isDirectActive) {
+                            OutlinedButton(
+                                onClick = { vm.disconnectDirect() },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Outlined.LinkOff, contentDescription = "Putus", modifier = Modifier.size(17.dp))
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    // Collapsible Manual Fallback Dropdown
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { manualExpanded = !manualExpanded }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Input Port / Kode Manual",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = if (manualExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    AnimatedVisibility(visible = manualExpanded) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (caps.supportsWirelessPairing) {
+                                discoveredPair?.let {
+                                    MinimalBadge(text = "Port pairing terdeteksi: ${it.host}:${it.port}", highlighted = true)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(
+                                        value = pairPort,
+                                        onValueChange = { pairPort = it.filter(Char::isDigit) },
+                                        label = { Text("Port Pair") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                    OutlinedTextField(
+                                        value = pairCode,
+                                        onValueChange = { pairCode = it.filter(Char::isDigit).take(6) },
+                                        label = { Text("Kode 6 Digit") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier.weight(1.2f),
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val p = pairPort.toIntOrNull()
+                                        if (p != null && pairCode.length == 6) {
+                                            vm.pairDirectManual(pairHost, p, pairCode)
+                                        }
+                                    },
+                                    enabled = !isBusy && pairPort.toIntOrNull() != null && pairCode.length == 6,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("Pasangkan Manual")
+                                }
+                            }
+
+                            discoveredConnect?.let {
+                                MinimalBadge(text = "Port konek terdeteksi: ${it.host}:${it.port}", highlighted = true)
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = manualHost,
+                                    onValueChange = { manualHost = it },
+                                    label = { Text("Host") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1.2f),
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                OutlinedTextField(
+                                    value = manualPort,
+                                    onValueChange = { manualPort = it.filter(Char::isDigit) },
+                                    label = { Text("Port") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(0.9f),
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                FilledTonalButton(
+                                    onClick = {
+                                        manualPort.toIntOrNull()?.let { vm.connectDirectManual(manualHost, it) }
+                                    },
+                                    enabled = !isBusy && manualPort.toIntOrNull() != null,
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("Konek")
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
-        // 2. Shizuku Card
+        // 2. Shizuku Card (Clean Direct Alternative)
         item {
+            val shizukuReady = shizukuState == ShizukuState.READY
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (activeBackend == ActiveBackend.SHIZUKU) {
+                        YonboxColors.Emerald.copy(alpha = 0.5f)
+                    } else {
+                        MaterialTheme.colorScheme.outline
+                    }
+                )
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             Icons.Outlined.Security,
                             contentDescription = null,
-                            tint = if (shizukuState == ShizukuState.READY) YonboxColors.Emerald else MaterialTheme.colorScheme.primary,
+                            tint = if (shizukuReady) YonboxColors.Emerald else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Shizuku", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = if (shizukuState == ShizukuState.READY) {
-                                    "Aktif · UID $shizukuUid"
-                                } else {
-                                    shizukuState.label
-                                },
+                                text = if (shizukuReady) "Siap · UID $shizukuUid" else shizukuState.label,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (shizukuState == ShizukuState.READY) YonboxColors.Emerald else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (shizukuReady) YonboxColors.Emerald else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        if (shizukuState == ShizukuState.READY) {
-                            MinimalBadge(text = "Terhubung", isSuccess = true)
+                        if (activeBackend == ActiveBackend.SHIZUKU) {
+                            MinimalBadge(text = "Aktif", isSuccess = true)
                         }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { vm.requestShizuku() },
+                        FilledTonalButton(
+                            onClick = { vm.connectShizuku() },
                             enabled = !isBusy,
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
                                 when (shizukuState) {
                                     ShizukuState.NEEDS_PERMISSION -> "Minta Izin Shizuku"
-                                    ShizukuState.READY -> "Hubungkan Ulang"
-                                    else -> "Cek / Bind Shizuku"
+                                    ShizukuState.READY -> "Pakai Shizuku"
+                                    else -> "Hubungkan Shizuku"
                                 }
                             )
                         }
@@ -187,7 +384,7 @@ fun ConnectionScreen(vm: YonboxViewModel) {
                                     val launch = context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
                                     if (launch != null) context.startActivity(launch)
                                 },
-                                shape = RoundedCornerShape(10.dp)
+                                shape = RoundedCornerShape(12.dp)
                             ) {
                                 Text("Buka App")
                             }
@@ -197,243 +394,136 @@ fun ConnectionScreen(vm: YonboxViewModel) {
             }
         }
 
-        // 3. Built-in Standalone Wireless ADB Card
+        // 3. Collapsible Dropdown OS Command Log
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Outlined.Wifi,
-                            contentDescription = null,
-                            tint = if (adbState == AdbState.CONNECTED) YonboxColors.Emerald else MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Wireless ADB Mandiri (Tanpa Shizuku)", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                text = adbState.label,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (adbState == AdbState.CONNECTED) YonboxColors.Emerald else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (adbState == AdbState.CONNECTED) {
-                            MinimalBadge(text = "Terhubung", isSuccess = true)
-                        }
-                    }
-
-                    adbError?.let { err ->
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(Icons.Outlined.DeveloperMode, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Buka Opsi Pengembang / Wireless Debugging")
-                    }
-
-                    if (caps.supportsWirelessPairing) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "1. Pairing 1× (buka Split-Screen / Floating lalu masukkan port & 6 digit kode)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        discoveredPair?.let {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            MinimalBadge(text = "Terdeteksi pairing port: ${it.host}:${it.port}", highlighted = true)
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = pairPort,
-                                onValueChange = { pairPort = it.filter(Char::isDigit) },
-                                label = { Text("Port") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(10.dp)
-                            )
-                            OutlinedTextField(
-                                value = pairCode,
-                                onValueChange = { pairCode = it.filter(Char::isDigit).take(6) },
-                                label = { Text("Kode 6 Digit") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.weight(1.2f),
-                                shape = RoundedCornerShape(10.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        FilledTonalButton(
-                            onClick = {
-                                val p = pairPort.toIntOrNull()
-                                if (p != null && pairCode.length == 6) {
-                                    vm.pairWirelessAdb(pairHost, p, pairCode)
-                                }
-                            },
-                            enabled = !isBusy && pairPort.toIntOrNull() != null && pairCode.length == 6,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text("Pair Wireless Debugging")
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Text(
-                        text = if (caps.supportsWirelessPairing) {
-                            "2. Hubungkan (Auto mDNS atau port manual)"
-                        } else {
-                            "Android 7–10: Jalankan 'adb tcpip 5555' lalu hubungkan ke port 5555"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    discoveredConnect?.let {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        MinimalBadge(text = "Terdeteksi connect port: ${it.host}:${it.port}", highlighted = true)
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { vm.autoConnectWirelessAdb() },
-                            enabled = !isBusy,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(Icons.Outlined.Link, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Auto-Connect")
-                        }
-                        if (adbState == AdbState.CONNECTED) {
-                            OutlinedButton(
-                                onClick = { vm.disconnectWirelessAdb() },
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Icon(Icons.Outlined.LinkOff, contentDescription = "Putus", modifier = Modifier.size(17.dp))
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { logsExpanded = !logsExpanded }
+                            .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedTextField(
-                            value = manualHost,
-                            onValueChange = { manualHost = it },
-                            label = { Text("Host") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1.2f),
-                            shape = RoundedCornerShape(10.dp)
+                        Icon(
+                            Icons.Outlined.Terminal,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
                         )
-                        OutlinedTextField(
-                            value = manualPort,
-                            onValueChange = { manualPort = it.filter(Char::isDigit) },
-                            label = { Text("Port") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(0.9f),
-                            shape = RoundedCornerShape(10.dp)
-                        )
-                        FilledTonalButton(
-                            onClick = {
-                                manualPort.toIntOrNull()?.let { vm.connectManualWirelessAdb(manualHost, it) }
-                            },
-                            enabled = !isBusy && manualPort.toIntOrNull() != null,
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text("Konek")
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. Transparent OS Command Log
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Log Perintah OS (${logs.size})", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                if (logs.isNotEmpty()) {
-                    IconButton(onClick = { vm.hybrid.clearLogs() }, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Outlined.DeleteSweep, contentDescription = "Bersihkan log", modifier = Modifier.size(18.dp))
-                    }
-                }
-            }
-        }
-
-        if (logs.isEmpty()) {
-            item {
-                Text(
-                    text = "Belum ada perintah dijalankan. Semua perintah OS yang dijalankan Yonbox akan tampil transparan di sini.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        } else {
-            items(logs.take(15)) { entry ->
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column(modifier = Modifier.padding(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "${entry.backend.label} · exit ${entry.exitCode}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (entry.exitCode == 0) YonboxColors.Emerald else MaterialTheme.colorScheme.error
-                            )
-                            Text(
-                                text = "${entry.durationMs}ms",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = entry.command.lines().firstOrNull().orEmpty(),
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                            color = MaterialTheme.colorScheme.onSurface
+                            text = "Log Perintah OS (${logs.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f)
                         )
-                        if (entry.output.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = entry.output.take(240),
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        if (logsExpanded && logs.isNotEmpty()) {
+                            IconButton(
+                                onClick = { vm.hybrid.clearLogs() },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(Icons.Outlined.DeleteSweep, contentDescription = "Bersihkan", modifier = Modifier.size(17.dp))
+                            }
+                        }
+                        Icon(
+                            imageVector = if (logsExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    AnimatedVisibility(visible = logsExpanded) {
+                        Column(
+                            modifier = Modifier.padding(top = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            if (logs.isEmpty()) {
+                                Text(
+                                    text = "Belum ada perintah dijalankan.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                )
+                            } else {
+                                logs.take(15).forEach { entry ->
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.background,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = "${entry.backend.label} · exit ${entry.exitCode}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (entry.exitCode == 0) YonboxColors.Emerald else MaterialTheme.colorScheme.error
+                                                )
+                                                Text(
+                                                    text = "${entry.durationMs}ms",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(3.dp))
+                                            Text(
+                                                text = entry.command.lines().firstOrNull().orEmpty(),
+                                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            if (entry.output.isNotBlank()) {
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Text(
+                                                    text = entry.output.take(220),
+                                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun StepGuideRow(step: String, text: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Box(
+            modifier = Modifier
+                .padding(top = 1.dp)
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = step,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
     }
 }

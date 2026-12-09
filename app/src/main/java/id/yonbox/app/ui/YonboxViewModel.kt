@@ -20,6 +20,7 @@ import id.yonbox.app.data.DeviceTelemetry
 import id.yonbox.app.data.InstalledAppInfo
 import id.yonbox.app.data.ThemeMode
 import id.yonbox.app.domain.ActionOutcome
+import id.yonbox.app.service.PairingNotificationService
 import id.yonbox.app.shell.ActiveBackend
 import id.yonbox.app.shell.BackendPreference
 import id.yonbox.app.update.ReleaseUpdateInfo
@@ -68,7 +69,6 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
     val hiddenPackages = repository.hiddenPackages
     val whitelist = repository.whitelist
     val themeMode = repository.themeMode
-    val backendPreference = hybrid.preference
     val logs = hybrid.logs
 
     val signingSha256: String by lazy { readAppSigningSha256() }
@@ -84,10 +84,9 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
     private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
     val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
 
-    /**
-     * Merged Home list: explicitly saved/pinned profiles + auto-detected installed games
-     * (excluding user-hidden packages), with actively tuned apps prioritized at the top.
-     */
+    private val _gameFpsHints = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val gameFpsHints: StateFlow<Map<String, Int>> = _gameFpsHints.asStateFlow()
+
     val homeApps: StateFlow<List<AppProfile>> = combine(
         profiles,
         _installedApps,
@@ -97,13 +96,11 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         val savedByPkg = saved.associateBy { it.packageName }
 
         val merged = LinkedHashMap<String, AppProfile>()
-        // 1. Saved profiles that are still installed
         for (p in saved) {
             if (p.packageName in installedByPkg && p.packageName !in hidden) {
                 merged[p.packageName] = p.copy(appLabel = installedByPkg[p.packageName]?.label ?: p.appLabel)
             }
         }
-        // 2. Auto-detected installed games not yet in saved profiles
         for (appInfo in installed) {
             if (appInfo.isGame && appInfo.packageName !in hidden && appInfo.packageName !in merged) {
                 merged[appInfo.packageName] = AppProfile(
@@ -131,6 +128,9 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _focusDndActive = MutableStateFlow(false)
     val focusDndActive: StateFlow<Boolean> = _focusDndActive.asStateFlow()
+
+    private val _activeSystemSessionLabel = MutableStateFlow<String?>(null)
+    val activeSystemSessionLabel: StateFlow<String?> = _activeSystemSessionLabel.asStateFlow()
 
     private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
     val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
@@ -169,6 +169,17 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         refreshInstalledApps()
         wirelessAdb.startMdnsDiscovery()
         checkForUpdates(force = true, silent = true)
+        observeBackendForGameHints()
+    }
+
+    private fun observeBackendForGameHints() {
+        viewModelScope.launch {
+            activeBackend.collect { backend ->
+                if (backend != ActiveBackend.NONE && _gameFpsHints.value.isEmpty()) {
+                    _gameFpsHints.value = controller.queryGameManagerFpsHints()
+                }
+            }
+        }
     }
 
     private fun registerBatteryReceiver() {
@@ -233,7 +244,6 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         val current = _updateState.value as? UpdateUiState.ForceUpdateRequired ?: return
         if (current.isDownloading) return
 
-        // If already downloaded, launch installer immediately
         current.downloadedApk?.takeIf { it.exists() }?.let { file ->
             installOrRequestPermission(file)
             return
@@ -296,11 +306,6 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         repository.setThemeMode(next)
     }
 
-    fun setBackendPreference(pref: BackendPreference) {
-        repository.setBackendPreference(pref)
-        hybrid.setPreference(pref)
-    }
-
     fun addTargetApp(appInfo: InstalledAppInfo) {
         repository.unhidePackage(appInfo.packageName)
         val existing = profiles.value.any { it.packageName == appInfo.packageName }
@@ -323,17 +328,13 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         _events.tryEmit(ActionOutcome(true, "Semua game tersembunyi ditampilkan kembali."))
     }
 
+    // === STRICTLY PER-APP ACTIONS (Tab Beranda) ===
+
     fun applyProfile(profile: AppProfile, launchAfter: Boolean) = runBusy(
         if (launchAfter) "Membuka ${profile.appLabel}..." else "Menerapkan profil ${profile.appLabel}..."
     ) {
-        val currentTelemetry = _telemetry.value
-        val outcome = controller.applyProfile(profile, currentTelemetry, launchAfter)
-        val resolved = id.yonbox.app.domain.SmartModeEngine.resolve(profile, capabilities, currentTelemetry)
-        if (outcome.success && launchAfter) {
-            _focusDndActive.value = profile.smartMode != id.yonbox.app.data.SmartProfileMode.NORMAL && resolved.enableDnd
-        }
-        refreshDisplayTelemetryOnly()
-        outcome
+        val hint = _gameFpsHints.value[profile.packageName]
+        controller.applyProfile(profile, _telemetry.value, reportedGameFps = hint, launchAfter = launchAfter)
     }
 
     fun resetProfile(profile: AppProfile) = runBusy("Reset ${profile.appLabel}...") {
@@ -344,19 +345,23 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         controller.optimizeArt(profile)
     }
 
-    fun setSessionCoolHz(hz: Int) = runBusy("Mengunci Mode Adem ${hz}Hz...") {
+    // === SYSTEM SESSION ACTIONS (Tab Sesi — independent from Beranda) ===
+
+    fun setSessionCoolHz(hz: Int) = runBusy("Mengunci Sistem Adem ${hz}Hz...") {
         val res = controller.setSessionCoolHz(hz)
+        if (res.success) _activeSystemSessionLabel.value = "Adem ${hz}Hz"
         refreshDisplayTelemetryOnly()
         res
     }
 
-    fun setSessionWildBoost(hz: Int) = runBusy("Mengaktifkan Booster ${hz}Hz...") {
+    fun setSessionWildBoost(hz: Int) = runBusy("Mengaktifkan Sistem Booster ${hz}Hz...") {
         val res = controller.setSessionWildBoost(hz)
+        if (res.success) _activeSystemSessionLabel.value = "Booster ${hz}Hz"
         refreshDisplayTelemetryOnly()
         res
     }
 
-    fun toggleFocusDnd() = runBusy("Mengubah Focus DND...") {
+    fun toggleFocusDnd() = runBusy("Mengubah Focus DND Sistem...") {
         val next = !_focusDndActive.value
         val res = controller.setFocusDnd(next)
         if (res.success) _focusDndActive.value = next
@@ -367,9 +372,12 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         controller.cleanBackground(targetPackage)
     }
 
-    fun restoreSessionNormal() = runBusy("Memulihkan ke normal...") {
+    fun restoreSessionNormal() = runBusy("Memulihkan sistem ke normal...") {
         val res = controller.restoreSessionNormal()
-        if (res.success) _focusDndActive.value = false
+        if (res.success) {
+            _focusDndActive.value = false
+            _activeSystemSessionLabel.value = null
+        }
         refreshDisplayTelemetryOnly()
         res
     }
@@ -391,29 +399,62 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun pairWirelessAdb(host: String, port: Int, code: String) = runBusy("Pairing Wireless ADB...") {
+    // === DIRECT CONNECTION & SHIZUKU (User chooses directly, no Hybrid toggle!) ===
+
+    fun startNotificationPairing() {
+        PairingNotificationService.start(app)
+        _events.tryEmit(ActionOutcome(true, "Notifikasi pairing aktif — buka Wireless Debugging lalu ketuk Pasangkan dengan kode."))
+    }
+
+    fun pairDirectManual(host: String, port: Int, code: String) = runBusy("Menyandingkan...") {
         val (ok, msg) = wirelessAdb.pair(host, port, code)
+        if (ok) {
+            val (connOk, _) = wirelessAdb.autoConnect()
+            if (connOk) {
+                repository.setBackendPreference(BackendPreference.WIRELESS_ADB)
+                hybrid.setPreference(BackendPreference.WIRELESS_ADB)
+                return@runBusy ActionOutcome(true, "Pairing berhasil & Koneksi Langsung terhubung!")
+            }
+        }
         ActionOutcome(ok, msg)
     }
 
-    fun autoConnectWirelessAdb() = runBusy("Menghubungkan Wireless ADB...") {
+    fun connectDirectAuto() = runBusy("Menghubungkan Koneksi Langsung...") {
         val (ok, msg) = wirelessAdb.autoConnect()
+        if (ok) {
+            repository.setBackendPreference(BackendPreference.WIRELESS_ADB)
+            hybrid.setPreference(BackendPreference.WIRELESS_ADB)
+        }
         ActionOutcome(ok, msg)
     }
 
-    fun connectManualWirelessAdb(host: String, port: Int) = runBusy("Menghubungkan ke $host:$port...") {
+    fun connectDirectManual(host: String, port: Int) = runBusy("Menghubungkan ke $host:$port...") {
         val (ok, msg) = wirelessAdb.connectManual(host, port)
+        if (ok) {
+            repository.setBackendPreference(BackendPreference.WIRELESS_ADB)
+            hybrid.setPreference(BackendPreference.WIRELESS_ADB)
+        }
         ActionOutcome(ok, msg)
     }
 
-    fun disconnectWirelessAdb() {
+    fun disconnectDirect() {
         viewModelScope.launch {
             wirelessAdb.disconnect()
-            _events.tryEmit(ActionOutcome(true, "Wireless ADB diputuskan."))
+            PairingNotificationService.stop(app)
+            if (shizuku.isReady) {
+                repository.setBackendPreference(BackendPreference.SHIZUKU)
+                hybrid.setPreference(BackendPreference.SHIZUKU)
+            } else {
+                repository.setBackendPreference(BackendPreference.AUTO)
+                hybrid.setPreference(BackendPreference.AUTO)
+            }
+            _events.tryEmit(ActionOutcome(true, "Koneksi Langsung diputuskan."))
         }
     }
 
-    fun requestShizuku() {
+    fun connectShizuku() {
+        repository.setBackendPreference(BackendPreference.SHIZUKU)
+        hybrid.setPreference(BackendPreference.SHIZUKU)
         shizuku.requestPermission()
     }
 
@@ -490,6 +531,6 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     companion object {
-        private const val UPDATE_CHECK_INTERVAL_MS = 5L * 60L * 1000L // 5 minutes
+        private const val UPDATE_CHECK_INTERVAL_MS = 5L * 60L * 1000L
     }
 }

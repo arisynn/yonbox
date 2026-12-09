@@ -232,7 +232,7 @@ fun AboutSheetContent(vm: YonboxViewModel) {
                 Spacer(modifier = Modifier.height(2.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     MinimalBadge("Scale & FPS", isSuccess = caps.supportsPerAppDownscale)
-                    MinimalBadge("Wireless ADB", isSuccess = caps.supportsWirelessPairing)
+                    MinimalBadge("Koneksi Langsung", isSuccess = caps.supportsWirelessPairing)
                     MinimalBadge("ART & Cleaner", isSuccess = true)
                 }
             }

@@ -7,7 +7,6 @@ import id.yonbox.app.data.DeviceCapabilities
 import id.yonbox.app.data.DeviceTelemetry
 import id.yonbox.app.data.DownscalePreset
 import id.yonbox.app.data.FpsTarget
-import id.yonbox.app.data.LaunchPerfMode
 import id.yonbox.app.data.ProfileRepository
 import id.yonbox.app.data.SmartProfileMode
 import id.yonbox.app.service.SessionNotificationHelper
@@ -32,49 +31,30 @@ class ToolboxController(
     val capabilities: DeviceCapabilities
 ) {
 
+    /**
+     * Strictly PER-APP ONLY!
+     * Applies only `am compat` & `cmd game` for the chosen target package.
+     * NEVER modifies global display refresh rate, global thermal/power mode, or global DND —
+     * those belong exclusively to the separate System Session tab (`Sesi`).
+     */
     suspend fun applyProfile(
         profile: AppProfile,
         telemetry: DeviceTelemetry,
+        reportedGameFps: Int? = null,
         launchAfter: Boolean = false
     ): ActionOutcome {
-        val resolved = SmartModeEngine.resolve(profile, capabilities, telemetry)
+        val resolved = SmartModeEngine.resolve(profile, capabilities, telemetry, reportedGameFps)
         val effectiveProfile = profile.copy(
             downscale = resolved.downscale,
-            fpsTarget = resolved.fpsTarget,
-            launchPerfMode = resolved.launchPerfMode,
-            cleanBackgroundOnLaunch = resolved.cleanBackground,
-            enableDndOnLaunch = resolved.enableDnd
+            fpsTarget = resolved.fpsTarget
         )
         repository.upsertProfile(profile)
 
         val steps = mutableListOf<String>()
         if (profile.smartMode == SmartProfileMode.NORMAL) {
             steps += CommandBuilder.buildResetPerAppProfile(profile.packageName, capabilities)
-            if (launchAfter) {
-                steps += CommandBuilder.buildRestoreSessionNormal(capabilities)
-            }
-        } else {
-            if (capabilities.supportsPerAppDownscale || capabilities.supportsGameManager) {
-                steps += CommandBuilder.buildApplyPerAppProfile(effectiveProfile, capabilities)
-            }
-            if (launchAfter) {
-                val targetHz = if (resolved.fpsTarget.fps > 0) {
-                    resolved.fpsTarget.fps
-                } else {
-                    capabilities.supportedRefreshRates.maxOrNull() ?: 60
-                }
-                when (resolved.launchPerfMode) {
-                    LaunchPerfMode.COOL_MATCH_HZ -> steps += CommandBuilder.buildSessionCoolLockHz(targetHz, capabilities)
-                    LaunchPerfMode.WILD_BOOST -> steps += CommandBuilder.buildSessionWildBoost(targetHz, capabilities)
-                    LaunchPerfMode.NONE -> Unit
-                }
-                if (resolved.cleanBackground) {
-                    steps += CommandBuilder.buildCleanBackgroundCommand(profile.packageName, repository.whitelist.value)
-                }
-                if (resolved.enableDnd) {
-                    steps += CommandBuilder.buildFocusDndCommand(true)
-                }
-            }
+        } else if (capabilities.supportsPerAppDownscale || capabilities.supportsGameManager) {
+            steps += CommandBuilder.buildApplyPerAppProfile(effectiveProfile, capabilities)
         }
 
         val combined = steps.filter { it.isNotBlank() }.joinToString("\n")
@@ -90,27 +70,14 @@ class ToolboxController(
         )
 
         if (launchAfter) {
-            if (profile.smartMode != SmartProfileMode.NORMAL &&
-                (resolved.launchPerfMode != LaunchPerfMode.NONE || resolved.enableDnd)
-            ) {
-                SessionNotificationHelper.showActiveSession(
-                    appContext,
-                    profile.appLabel,
-                    profile.packageName,
-                    "${profile.smartMode.label} · ${resolved.downscale.shortLabel}",
-                    resolved.fpsTarget.label
-                )
-            } else if (profile.smartMode == SmartProfileMode.NORMAL) {
-                SessionNotificationHelper.dismiss(appContext)
-            }
             launchPackage(profile.packageName)
-            return ActionOutcome(true, "${profile.appLabel} (${resolved.reason})")
+            return ActionOutcome(true, "${profile.appLabel} dibuka (${resolved.reason})")
         }
 
         return if (profile.smartMode == SmartProfileMode.NORMAL) {
-            ActionOutcome(true, "${profile.appLabel} diset ke Normal (bawaan HP).")
+            ActionOutcome(true, "${profile.appLabel} diset ke Normal (bawaan game).")
         } else {
-            ActionOutcome(true, "${profile.appLabel} siap · ${resolved.reason}")
+            ActionOutcome(true, "${profile.appLabel} diterapkan · ${resolved.reason}")
         }
     }
 
@@ -127,7 +94,7 @@ class ToolboxController(
             lastAppliedAtMs = null
         )
         repository.upsertProfile(reset)
-        return ActionOutcome(true, "${profile.appLabel} dikembalikan ke Normal (bawaan HP).")
+        return ActionOutcome(true, "${profile.appLabel} dikembalikan ke Normal.")
     }
 
     suspend fun optimizeArt(profile: AppProfile): ActionOutcome {
@@ -141,27 +108,36 @@ class ToolboxController(
         }
     }
 
+    suspend fun queryGameManagerFpsHints(): Map<String, Int> {
+        if (!capabilities.supportsGameManager) return emptyMap()
+        val res = executor.exec("dumpsys game 2>/dev/null | grep -E 'Name:.*Fps:' || true")
+        if (!res.isSuccess || res.output.isBlank()) return emptyMap()
+        return GameFpsCatalog.parseGameManagerFpsHints(res.output)
+    }
+
+    // === SYSTEM SESSION CONTROLS (Tab "Sesi" — strictly separate from per-app Beranda) ===
+
     suspend fun setSessionCoolHz(targetHz: Int): ActionOutcome {
         val hz = CommandBuilder.pickClosestSupportedHz(targetHz, capabilities.supportedRefreshRates)
         val res = executor.exec(CommandBuilder.buildSessionCoolLockHz(hz, capabilities))
         if (res.isSuccess) {
-            SessionNotificationHelper.showActiveSession(appContext, "Sesi Adem", null, "Per-App", "${hz}Hz")
+            SessionNotificationHelper.showActiveSession(appContext, "Sesi Sistem · Adem", null, "Layar", "${hz}Hz")
         }
-        return res.toOutcome("Mode Adem ${hz}Hz aktif (Balanced + Smart FPS off).")
+        return res.toOutcome("Sistem: Mode Adem ${hz}Hz aktif (Balanced + Smart FPS off).")
     }
 
     suspend fun setSessionWildBoost(targetHz: Int): ActionOutcome {
         val hz = CommandBuilder.pickClosestSupportedHz(targetHz, capabilities.supportedRefreshRates)
         val res = executor.exec(CommandBuilder.buildSessionWildBoost(hz, capabilities))
         if (res.isSuccess) {
-            SessionNotificationHelper.showActiveSession(appContext, "Wild Booster", null, "Per-App", "${hz}Hz")
+            SessionNotificationHelper.showActiveSession(appContext, "Sesi Sistem · Booster", null, "Layar", "${hz}Hz")
         }
-        return res.toOutcome("Wild Booster ${hz}Hz aktif — pantau suhu baterai.")
+        return res.toOutcome("Sistem: Booster ${hz}Hz aktif — pantau suhu baterai.")
     }
 
     suspend fun setFocusDnd(enable: Boolean): ActionOutcome {
         val res = executor.exec(CommandBuilder.buildFocusDndCommand(enable))
-        return res.toOutcome(if (enable) "Focus DND aktif (notifikasi disenyapkan)." else "Focus DND dimatikan.")
+        return res.toOutcome(if (enable) "Sistem: Focus DND aktif." else "Sistem: Focus DND dimatikan.")
     }
 
     suspend fun cleanBackground(targetPackage: String? = null): ActionOutcome {
@@ -169,13 +145,13 @@ class ToolboxController(
         val res = executor.exec(cmd)
         if (!res.isSuccess) return ActionOutcome(false, res.output.ifBlank { "Gagal membersihkan background." })
         val count = Regex("CLEANED:(\\d+)").find(res.output)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
-        return ActionOutcome(true, "$count aplikasi background ditutup (target & musik tetap aman).")
+        return ActionOutcome(true, "$count aplikasi background ditutup (game & musik tetap aman).")
     }
 
     suspend fun restoreSessionNormal(): ActionOutcome {
         val res = executor.exec(CommandBuilder.buildRestoreSessionNormal(capabilities))
         SessionNotificationHelper.dismiss(appContext)
-        return res.toOutcome("Sesi dipulihkan ke normal (Hz adaptif, thermal normal, DND off).")
+        return res.toOutcome("Sistem dipulihkan ke normal (Hz adaptif, thermal normal, DND off).")
     }
 
     suspend fun readThermalHeadroom(): Float? {

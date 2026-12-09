@@ -18,10 +18,10 @@ import java.security.PrivateKey
 import java.security.cert.Certificate
 
 enum class AdbState(val label: String) {
-    DISCONNECTED("Wireless ADB belum terhubung"),
-    PAIRING("Melakukan pairing..."),
-    CONNECTING("Menghubungkan ADB..."),
-    CONNECTED("Wireless ADB Terhubung")
+    DISCONNECTED("Belum terhubung"),
+    PAIRING("Menyandingkan..."),
+    CONNECTING("Menghubungkan..."),
+    CONNECTED("Terhubung")
 }
 
 data class DiscoveredAdbService(
@@ -96,6 +96,12 @@ class WirelessAdbExecutor(private val appContext: Context) : CommandExecutor {
         runCatching {
             nsd.discoverServices(connectType, NsdManager.PROTOCOL_DNS_SD, cListener)
         }
+    }
+
+    fun restartPairingDiscovery() {
+        _discoveredPairing.value = null
+        stopMdnsDiscovery()
+        startMdnsDiscovery()
     }
 
     fun stopMdnsDiscovery() {

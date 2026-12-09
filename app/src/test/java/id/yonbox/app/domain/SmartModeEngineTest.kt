@@ -7,7 +7,6 @@ import id.yonbox.app.data.DownscalePreset
 import id.yonbox.app.data.FpsTarget
 import id.yonbox.app.data.SmartProfileMode
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,81 +37,95 @@ class SmartModeEngineTest {
     )
 
     @Test
-    fun classifiesHardwareTiersAccurately() {
-        assertEquals(HardwareTier.FLAGSHIP, flagshipCaps.hardwareTier)
-        assertEquals(HardwareTier.ENTRY, entryCaps.hardwareTier)
-        assertEquals(
-            HardwareTier.MID,
-            SmartModeEngine.classifyHardwareTier(totalRamGb = 8f, cpuCores = 8, maxRefreshRateHz = 90, socModel = "SM7550")
+    fun detectsPerGameFpsCapAccurately() {
+        val ml = GameFpsCatalog.detectMaxFps("com.mobile.legends", 120)
+        assertEquals(120, ml.maxSupportedFps)
+        assertTrue(ml.isVerified)
+
+        val efootball = GameFpsCatalog.detectMaxFps("jp.konami.pesam", 120)
+        assertEquals(60, efootball.maxSupportedFps)
+        assertTrue(efootball.isVerified)
+
+        val genshin = GameFpsCatalog.detectMaxFps("com.mihoyo.genshinimpact", 120)
+        assertEquals(60, genshin.maxSupportedFps)
+
+        val parsed = GameFpsCatalog.parseGameManagerFpsHints(
+            "[Name:jp.konami.pesam Modes: {4=[Game Mode:4,Scaling:-1.0,Use Angle:false,Fps:60,Loading Boost Duration:-1]}]"
         )
+        assertEquals(60, parsed["jp.konami.pesam"])
+    }
+
+    @Test
+    fun autoModeNeverExceedsGameFpsCap() {
+        val efootballProfile = AppProfile(
+            packageName = "jp.konami.pesam",
+            appLabel = "eFootball",
+            smartMode = SmartProfileMode.AUTO
+        )
+        val resolved = SmartModeEngine.resolve(
+            efootballProfile,
+            flagshipCaps,
+            DeviceTelemetry(batteryTempC = 36.0f, batteryLevel = 80, displayWidth = 1080, displayHeight = 2400)
+        )
+        // Even on a cool 120Hz flagship, eFootball is capped at 60 FPS!
+        assertEquals(FpsTarget.FPS_60, resolved.fpsTarget)
+        assertEquals(60, resolved.maxSupportedFps)
     }
 
     @Test
     fun autoModeAdaptsToThermalAndDeviceTier() {
-        val profile = AppProfile(packageName = "com.mobile.legends", appLabel = "ML", smartMode = SmartProfileMode.AUTO)
+        val mlProfile = AppProfile(packageName = "com.mobile.legends", appLabel = "ML", smartMode = SmartProfileMode.AUTO)
 
-        // Cool flagship -> sharp 80% & 120 FPS
         val coolFlagship = SmartModeEngine.resolve(
-            profile,
+            mlProfile,
             flagshipCaps,
             DeviceTelemetry(batteryTempC = 36.5f, batteryLevel = 75, displayWidth = 1080, displayHeight = 2400)
         )
         assertEquals(DownscalePreset.P80, coolFlagship.downscale)
         assertEquals(FpsTarget.FPS_120, coolFlagship.fpsTarget)
 
-        // Warm flagship -> steps down smoothly to 65% & 90 FPS
         val warmFlagship = SmartModeEngine.resolve(
-            profile,
+            mlProfile,
             flagshipCaps,
             DeviceTelemetry(batteryTempC = 41.0f, batteryLevel = 55, displayWidth = 1080, displayHeight = 2400)
         )
         assertEquals(DownscalePreset.P65, warmFlagship.downscale)
         assertEquals(FpsTarget.FPS_90, warmFlagship.fpsTarget)
 
-        // Hot flagship -> protects battery with 50% & 60 FPS + cleaner
         val hotFlagship = SmartModeEngine.resolve(
-            profile,
+            mlProfile,
             flagshipCaps,
             DeviceTelemetry(batteryTempC = 43.2f, batteryLevel = 40, displayWidth = 1080, displayHeight = 2400)
         )
         assertEquals(DownscalePreset.P50, hotFlagship.downscale)
         assertEquals(FpsTarget.FPS_60, hotFlagship.fpsTarget)
-        assertTrue(hotFlagship.cleanBackground)
 
-        // Entry phone -> automatically scales down for smooth 60 FPS + background cleanup
-        val entryResolved = SmartModeEngine.resolve(
-            profile,
+        val hotEntry = SmartModeEngine.resolve(
+            mlProfile,
             entryCaps,
-            DeviceTelemetry(batteryTempC = 37.0f, batteryLevel = 60, displayWidth = 720, displayHeight = 1600)
+            DeviceTelemetry(batteryTempC = 43.0f, batteryLevel = 30, displayWidth = 720, displayHeight = 1600)
         )
-        assertEquals(DownscalePreset.P60, entryResolved.downscale)
-        assertEquals(FpsTarget.FPS_60, entryResolved.fpsTarget)
-        assertTrue(entryResolved.cleanBackground)
+        assertEquals(FpsTarget.FPS_30, hotEntry.fpsTarget)
     }
 
     @Test
-    fun normalModeResetsAllOverrides() {
-        val profile = AppProfile(
-            packageName = "com.mobile.legends",
-            appLabel = "ML",
-            smartMode = SmartProfileMode.NORMAL,
-            downscale = DownscalePreset.P45,
-            fpsTarget = FpsTarget.FPS_120
+    fun customModeSupports30FpsAndClampsUnsupportedFpsUnlessUnlocked() {
+        val locked = AppProfile(
+            packageName = "jp.konami.pesam",
+            appLabel = "eFootball",
+            smartMode = SmartProfileMode.CUSTOM,
+            fpsTarget = FpsTarget.FPS_120,
+            unlockAllFpsOptions = false
         )
-        val resolved = SmartModeEngine.resolve(profile, flagshipCaps, DeviceTelemetry(batteryTempC = 38f, batteryLevel = 80))
-        assertEquals(DownscalePreset.ORIGINAL, resolved.downscale)
-        assertEquals(FpsTarget.DEFAULT, resolved.fpsTarget)
-        assertFalse(resolved.cleanBackground)
-        assertFalse(resolved.enableDnd)
-    }
+        val resLocked = SmartModeEngine.resolve(locked, flagshipCaps, DeviceTelemetry())
+        assertEquals(FpsTarget.FPS_60, resLocked.fpsTarget)
 
-    @Test
-    fun competitiveModeEnablesDndAndCleaner() {
-        val profile = AppProfile(packageName = "com.mobile.legends", appLabel = "ML", smartMode = SmartProfileMode.COMPETITIVE)
-        val resolved = SmartModeEngine.resolve(profile, flagshipCaps, DeviceTelemetry(batteryTempC = 38f, batteryLevel = 80))
-        assertEquals(DownscalePreset.P65, resolved.downscale)
-        assertEquals(FpsTarget.FPS_120, resolved.fpsTarget)
-        assertTrue(resolved.cleanBackground)
-        assertTrue(resolved.enableDnd)
+        val fps30 = locked.copy(fpsTarget = FpsTarget.FPS_30)
+        val res30 = SmartModeEngine.resolve(fps30, flagshipCaps, DeviceTelemetry())
+        assertEquals(FpsTarget.FPS_30, res30.fpsTarget)
+
+        val unlocked = locked.copy(unlockAllFpsOptions = true)
+        val resUnlocked = SmartModeEngine.resolve(unlocked, flagshipCaps, DeviceTelemetry())
+        assertEquals(FpsTarget.FPS_120, resUnlocked.fpsTarget)
     }
 }

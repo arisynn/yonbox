@@ -130,7 +130,8 @@ enum class DownscalePreset(
 @Serializable
 enum class FpsTarget(val fps: Int, val label: String, val hint: String) {
     DEFAULT(0, "Default", "Bawaan game"),
-    FPS_45(45, "45 FPS", "Super hemat"),
+    FPS_30(30, "30 FPS", "Paling hemat"),
+    FPS_45(45, "45 FPS", "Hemat daya"),
     FPS_60(60, "60 FPS", "Adem & stabil"),
     FPS_90(90, "90 FPS", "Mulus & sejuk"),
     FPS_120(120, "120 FPS", "Maksimal")
@@ -150,9 +151,10 @@ data class AppProfile(
     val smartMode: SmartProfileMode = SmartProfileMode.AUTO,
     val downscale: DownscalePreset = DownscalePreset.ORIGINAL,
     val fpsTarget: FpsTarget = FpsTarget.DEFAULT,
-    val launchPerfMode: LaunchPerfMode = LaunchPerfMode.COOL_MATCH_HZ,
+    val launchPerfMode: LaunchPerfMode = LaunchPerfMode.NONE,
     val cleanBackgroundOnLaunch: Boolean = false,
     val enableDndOnLaunch: Boolean = false,
+    val unlockAllFpsOptions: Boolean = false,
     val lastAppliedAtMs: Long? = null,
     val lastCompiledAtMs: Long? = null
 ) {

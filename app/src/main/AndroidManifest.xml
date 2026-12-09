@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
@@ -60,6 +61,20 @@
                 <action android:name="id.yonbox.app.ACTION_COOL_120" />
                 <action android:name="id.yonbox.app.ACTION_CLEAN_BG" />
                 <action android:name="id.yonbox.app.ACTION_RESTORE_NORMAL" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Shizuku-style Notification Pairing Service & Inline Reply Receiver -->
+        <service
+            android:name=".service.PairingNotificationService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
+
+        <receiver
+            android:name=".service.PairingReplyReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="id.yonbox.app.ACTION_PAIRING_SUBMIT" />
             </intent-filter>
         </receiver>
     </application>

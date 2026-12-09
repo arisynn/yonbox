@@ -6,7 +6,6 @@ import id.yonbox.app.data.DeviceCapabilities
 import id.yonbox.app.data.DeviceTelemetry
 import id.yonbox.app.data.DownscalePreset
 import id.yonbox.app.data.FpsTarget
-import id.yonbox.app.data.LaunchPerfMode
 import id.yonbox.app.data.SmartProfileMode
 
 enum class HardwareTier(val label: String) {
@@ -15,20 +14,17 @@ enum class HardwareTier(val label: String) {
     FLAGSHIP("Flagship")
 }
 
+/**
+ * Pure per-app tuning result (strictly scoped to the target app — NEVER changes global system Hz/thermal/DND!).
+ */
 data class ResolvedTuning(
     val downscale: DownscalePreset,
     val fpsTarget: FpsTarget,
-    val launchPerfMode: LaunchPerfMode,
-    val cleanBackground: Boolean,
-    val enableDnd: Boolean,
+    val maxSupportedFps: Int,
+    val isFpsCapVerified: Boolean,
     val reason: String
 )
 
-/**
- * Adaptive device-aware tuning engine.
- * Inspects device RAM, SoC/CPU tier, native screen Hz/width, and live battery temp/level
- * to recommend the best anti-lag profile automatically for any Android phone.
- */
 object SmartModeEngine {
 
     fun classifyHardwareTier(
@@ -51,9 +47,17 @@ object SmartModeEngine {
     fun resolve(
         profile: AppProfile,
         caps: DeviceCapabilities,
-        telemetry: DeviceTelemetry
+        telemetry: DeviceTelemetry,
+        reportedGameFps: Int? = null
     ): ResolvedTuning {
-        val maxHz = caps.supportedRefreshRates.maxOrNull() ?: 60
+        val deviceMaxHz = caps.supportedRefreshRates.maxOrNull() ?: 60
+        val fpsCap = GameFpsCatalog.detectMaxFps(
+            packageName = profile.packageName,
+            deviceMaxHz = deviceMaxHz,
+            gameManagerReportedFps = reportedGameFps
+        )
+        val effectiveMaxFps = if (profile.unlockAllFpsOptions) deviceMaxHz else fpsCap.maxSupportedFps
+
         val temp = telemetry.batteryTempC
         val lowBattery = telemetry.batteryLevel in 1..18 && !telemetry.isCharging
         val warm = temp >= 40.0f || (telemetry.isCharging && temp >= 38.5f)
@@ -64,67 +68,88 @@ object SmartModeEngine {
             SmartProfileMode.NORMAL -> ResolvedTuning(
                 downscale = DownscalePreset.ORIGINAL,
                 fpsTarget = FpsTarget.DEFAULT,
-                launchPerfMode = LaunchPerfMode.NONE,
-                cleanBackground = false,
-                enableDnd = false,
-                reason = "Bawaan HP · Tanpa batas skala atau FPS"
+                maxSupportedFps = fpsCap.maxSupportedFps,
+                isFpsCapVerified = fpsCap.isVerified,
+                reason = "Normal · Bawaan game (maks ${fpsCap.maxSupportedFps} FPS)"
             )
 
-            SmartProfileMode.AUTO -> resolveAuto(tier, maxHz, telemetry.displayWidth, hot, warm, lowBattery, temp)
+            SmartProfileMode.AUTO -> resolveAuto(
+                tier = tier,
+                effectiveMaxFps = effectiveMaxFps,
+                capInfo = fpsCap,
+                displayWidth = telemetry.displayWidth,
+                supportsDownscale = caps.supportsPerAppDownscale,
+                supportsGameMgr = caps.supportsGameManager,
+                hot = hot,
+                warm = warm,
+                lowBattery = lowBattery,
+                tempC = temp
+            )
 
             SmartProfileMode.COOL -> {
                 val scale = when {
+                    !caps.supportsPerAppDownscale -> DownscalePreset.ORIGINAL
                     telemetry.displayWidth >= 1080 -> DownscalePreset.P65
                     telemetry.displayWidth >= 720 -> DownscalePreset.P75
                     else -> DownscalePreset.ORIGINAL
                 }
-                val fps = when {
-                    hot || lowBattery -> FpsTarget.FPS_60
-                    tier == HardwareTier.FLAGSHIP && maxHz >= 90 && !warm -> FpsTarget.FPS_90
-                    else -> FpsTarget.FPS_60
+                val rawFps = when {
+                    hot || lowBattery -> pickMaxFpsTarget(effectiveMaxFps, cap = 60)
+                    tier == HardwareTier.FLAGSHIP && !warm -> pickMaxFpsTarget(effectiveMaxFps, cap = 90)
+                    else -> pickMaxFpsTarget(effectiveMaxFps, cap = 60)
                 }
+                val fps = if (caps.supportsGameManager) rawFps else FpsTarget.DEFAULT
                 ResolvedTuning(
-                    downscale = if (caps.supportsPerAppDownscale) scale else DownscalePreset.ORIGINAL,
-                    fpsTarget = if (caps.supportsGameManager) fps else FpsTarget.DEFAULT,
-                    launchPerfMode = LaunchPerfMode.COOL_MATCH_HZ,
-                    cleanBackground = true,
-                    enableDnd = false,
+                    downscale = scale,
+                    fpsTarget = fps,
+                    maxSupportedFps = fpsCap.maxSupportedFps,
+                    isFpsCapVerified = fpsCap.isVerified,
                     reason = "Adem · ${tier.label} → ${scale.shortLabel} · ${fps.label}"
                 )
             }
 
             SmartProfileMode.COMPETITIVE -> {
-                val scale = when (tier) {
+                val rawScale = when (tier) {
                     HardwareTier.FLAGSHIP -> if (hot) DownscalePreset.P50 else DownscalePreset.P65
                     HardwareTier.MID -> if (warm) DownscalePreset.P50 else DownscalePreset.P60
                     HardwareTier.ENTRY -> DownscalePreset.P45
                 }
-                val fps = pickMaxFpsTarget(maxHz, cap = if (tier == HardwareTier.ENTRY) 60 else 120)
+                val scale = if (caps.supportsPerAppDownscale) rawScale else DownscalePreset.ORIGINAL
+                val rawFps = pickMaxFpsTarget(effectiveMaxFps, cap = if (tier == HardwareTier.ENTRY) 60 else 120)
+                val fps = if (caps.supportsGameManager) rawFps else FpsTarget.DEFAULT
                 ResolvedTuning(
-                    downscale = if (caps.supportsPerAppDownscale) scale else DownscalePreset.ORIGINAL,
-                    fpsTarget = if (caps.supportsGameManager) fps else FpsTarget.DEFAULT,
-                    launchPerfMode = if (hot) LaunchPerfMode.COOL_MATCH_HZ else LaunchPerfMode.COOL_MATCH_HZ,
-                    cleanBackground = true,
-                    enableDnd = true,
-                    reason = "Kompetitif · ${tier.label} → ${scale.shortLabel} · ${fps.label} + DND"
+                    downscale = scale,
+                    fpsTarget = fps,
+                    maxSupportedFps = fpsCap.maxSupportedFps,
+                    isFpsCapVerified = fpsCap.isVerified,
+                    reason = "Kompetitif · ${tier.label} → ${scale.shortLabel} · ${fps.label}"
                 )
             }
 
-            SmartProfileMode.CUSTOM -> ResolvedTuning(
-                downscale = profile.downscale,
-                fpsTarget = profile.fpsTarget,
-                launchPerfMode = profile.launchPerfMode,
-                cleanBackground = profile.cleanBackgroundOnLaunch,
-                enableDnd = profile.enableDndOnLaunch,
-                reason = "Kustom · ${profile.downscale.shortLabel} · ${profile.fpsTarget.label}"
-            )
+            SmartProfileMode.CUSTOM -> {
+                val clampedFps = if (!profile.unlockAllFpsOptions && profile.fpsTarget.fps > effectiveMaxFps) {
+                    pickMaxFpsTarget(effectiveMaxFps, cap = effectiveMaxFps)
+                } else {
+                    profile.fpsTarget
+                }
+                ResolvedTuning(
+                    downscale = if (caps.supportsPerAppDownscale) profile.downscale else DownscalePreset.ORIGINAL,
+                    fpsTarget = if (caps.supportsGameManager) clampedFps else FpsTarget.DEFAULT,
+                    maxSupportedFps = fpsCap.maxSupportedFps,
+                    isFpsCapVerified = fpsCap.isVerified,
+                    reason = "Kustom · ${profile.downscale.shortLabel} · ${clampedFps.label}"
+                )
+            }
         }
     }
 
     private fun resolveAuto(
         tier: HardwareTier,
-        maxHz: Int,
+        effectiveMaxFps: Int,
+        capInfo: GameFpsCatalog.FpsCapability,
         displayWidth: Int,
+        supportsDownscale: Boolean,
+        supportsGameMgr: Boolean,
         hot: Boolean,
         warm: Boolean,
         lowBattery: Boolean,
@@ -132,91 +157,70 @@ object SmartModeEngine {
     ): ResolvedTuning {
         val tempTag = if (tempC > 0f) "${"%.1f".format(java.util.Locale.US, tempC)}°C" else "Normal"
 
-        return when (tier) {
+        val (rawScale, rawFps, desc) = when (tier) {
             HardwareTier.FLAGSHIP -> when {
-                hot || lowBattery -> ResolvedTuning(
-                    downscale = DownscalePreset.P50,
-                    fpsTarget = FpsTarget.FPS_60,
-                    launchPerfMode = LaunchPerfMode.COOL_MATCH_HZ,
-                    cleanBackground = true,
-                    enableDnd = false,
-                    reason = "Otomatis ($tempTag) · Mode jaga suhu → 50% · 60 FPS"
+                hot || lowBattery -> Triple(
+                    DownscalePreset.P50,
+                    pickMaxFpsTarget(effectiveMaxFps, cap = 60),
+                    "Otomatis ($tempTag) · Jaga suhu"
                 )
-                warm -> ResolvedTuning(
-                    downscale = DownscalePreset.P65,
-                    fpsTarget = pickMaxFpsTarget(maxHz, cap = 90),
-                    launchPerfMode = LaunchPerfMode.COOL_MATCH_HZ,
-                    cleanBackground = true,
-                    enableDnd = false,
-                    reason = "Otomatis ($tempTag) · Seimbang hangat → 65% · ${pickMaxFpsTarget(maxHz, 90).label}"
+                warm -> Triple(
+                    DownscalePreset.P65,
+                    pickMaxFpsTarget(effectiveMaxFps, cap = 90),
+                    "Otomatis ($tempTag) · Seimbang"
                 )
-                else -> {
-                    val fps = pickMaxFpsTarget(maxHz, cap = 120)
-                    val scale = if (displayWidth >= 1080) DownscalePreset.P80 else DownscalePreset.ORIGINAL
-                    ResolvedTuning(
-                        downscale = scale,
-                        fpsTarget = fps,
-                        launchPerfMode = LaunchPerfMode.COOL_MATCH_HZ,
-                        cleanBackground = false,
-                        enableDnd = false,
-                        reason = "Otomatis · Flagship ($tempTag) → ${scale.shortLabel} · ${fps.label}"
-                    )
-                }
+                else -> Triple(
+                    if (displayWidth >= 1080) DownscalePreset.P80 else DownscalePreset.ORIGINAL,
+                    pickMaxFpsTarget(effectiveMaxFps, cap = 120),
+                    "Otomatis · Flagship ($tempTag)"
+                )
             }
 
             HardwareTier.MID -> when {
-                hot || lowBattery -> ResolvedTuning(
-                    downscale = DownscalePreset.P45,
-                    fpsTarget = FpsTarget.FPS_60,
-                    launchPerfMode = LaunchPerfMode.COOL_MATCH_HZ,
-                    cleanBackground = true,
-                    enableDnd = false,
-                    reason = "Otomatis ($tempTag) · Ringan & adem → 45% · 60 FPS"
+                hot || lowBattery -> Triple(
+                    DownscalePreset.P45,
+                    pickMaxFpsTarget(effectiveMaxFps, cap = 60),
+                    "Otomatis ($tempTag) · Adem"
                 )
-                warm -> ResolvedTuning(
-                    downscale = DownscalePreset.P60,
-                    fpsTarget = FpsTarget.FPS_60,
-                    launchPerfMode = LaunchPerfMode.COOL_MATCH_HZ,
-                    cleanBackground = true,
-                    enableDnd = false,
-                    reason = "Otomatis ($tempTag) · Stabil → 60% · 60 FPS"
+                warm -> Triple(
+                    DownscalePreset.P60,
+                    pickMaxFpsTarget(effectiveMaxFps, cap = 60),
+                    "Otomatis ($tempTag) · Stabil"
                 )
-                else -> {
-                    val fps = pickMaxFpsTarget(maxHz, cap = 90)
-                    val scale = if (displayWidth >= 1080) DownscalePreset.P70 else DownscalePreset.P80
-                    ResolvedTuning(
-                        downscale = scale,
-                        fpsTarget = fps,
-                        launchPerfMode = LaunchPerfMode.COOL_MATCH_HZ,
-                        cleanBackground = true,
-                        enableDnd = false,
-                        reason = "Otomatis · Menengah ($tempTag) → ${scale.shortLabel} · ${fps.label}"
-                    )
-                }
+                else -> Triple(
+                    if (displayWidth >= 1080) DownscalePreset.P70 else DownscalePreset.P80,
+                    pickMaxFpsTarget(effectiveMaxFps, cap = 90),
+                    "Otomatis · Menengah ($tempTag)"
+                )
             }
 
             HardwareTier.ENTRY -> {
                 val scale = if (hot || displayWidth >= 1080) DownscalePreset.P45 else DownscalePreset.P60
-                val fps = if (hot || lowBattery) FpsTarget.FPS_45 else FpsTarget.FPS_60
-                ResolvedTuning(
-                    downscale = scale,
-                    fpsTarget = fps,
-                    launchPerfMode = LaunchPerfMode.COOL_MATCH_HZ,
-                    cleanBackground = true,
-                    enableDnd = false,
-                    reason = "Otomatis · HP Ringan ($tempTag) → ${scale.shortLabel} · ${fps.label}"
-                )
+                val fps = if (hot || lowBattery) FpsTarget.FPS_30 else pickMaxFpsTarget(effectiveMaxFps, cap = 60)
+                Triple(scale, fps, "Otomatis · HP Ringan ($tempTag)")
             }
         }
+
+        val scale = if (supportsDownscale) rawScale else DownscalePreset.ORIGINAL
+        val fps = if (supportsGameMgr) rawFps else FpsTarget.DEFAULT
+
+        return ResolvedTuning(
+            downscale = scale,
+            fpsTarget = fps,
+            maxSupportedFps = capInfo.maxSupportedFps,
+            isFpsCapVerified = capInfo.isVerified,
+            reason = "$desc → ${scale.shortLabel} · ${fps.label}"
+        )
     }
 
-    private fun pickMaxFpsTarget(maxHz: Int, cap: Int): FpsTarget {
-        val target = minOf(maxHz, cap)
+    private fun pickMaxFpsTarget(maxFps: Int, cap: Int): FpsTarget {
+        val target = minOf(maxFps, cap)
         return when {
             target >= 120 -> FpsTarget.FPS_120
             target >= 90 -> FpsTarget.FPS_90
             target >= 60 -> FpsTarget.FPS_60
-            else -> FpsTarget.FPS_45
+            target >= 45 -> FpsTarget.FPS_45
+            else -> FpsTarget.FPS_30
         }
     }
 
@@ -229,9 +233,9 @@ object SmartModeEngine {
     }
 
     private val FLAGSHIP_SOC_HINTS = listOf(
-        "SM8750", "SM8650", "SM8550", "SM8475", "SM8450", "SM8635", // Snapdragon 8 Elite / 8 Gen 3 / 2 / 1 / 8s Gen 3
-        "MT6991", "MT6989", "MT6985", "MT6983",                     // Dimensity 9400 / 9300 / 9200 / 9000
-        "S5E9945", "S5E9935", "S5E9925",                            // Exynos 2400 / 2200
+        "SM8750", "SM8650", "SM8550", "SM8475", "SM8450", "SM8635",
+        "MT6991", "MT6989", "MT6985", "MT6983",
+        "S5E9945", "S5E9935", "S5E9925",
         "TENSOR G4", "TENSOR G3"
     )
 

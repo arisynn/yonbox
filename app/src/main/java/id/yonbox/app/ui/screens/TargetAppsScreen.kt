@@ -79,7 +79,6 @@ import id.yonbox.app.data.DeviceTelemetry
 import id.yonbox.app.data.DownscalePreset
 import id.yonbox.app.data.FpsTarget
 import id.yonbox.app.data.InstalledAppInfo
-import id.yonbox.app.data.LaunchPerfMode
 import id.yonbox.app.data.SmartProfileMode
 import id.yonbox.app.domain.SmartModeEngine
 import id.yonbox.app.shell.ActiveBackend
@@ -98,6 +97,7 @@ fun TargetAppsScreen(
     val homeApps by vm.homeApps.collectAsState()
     val installedApps by vm.installedApps.collectAsState()
     val hiddenPackages by vm.hiddenPackages.collectAsState()
+    val gameFpsHints by vm.gameFpsHints.collectAsState()
     val telemetry by vm.telemetry.collectAsState()
     val activeBackend by vm.activeBackend.collectAsState()
     val isBusy by vm.isBusy.collectAsState()
@@ -119,7 +119,6 @@ fun TargetAppsScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Minimal connection prompt ONLY when disconnected
         if (activeBackend == ActiveBackend.NONE) {
             item {
                 Surface(
@@ -135,7 +134,7 @@ fun TargetAppsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Hubungkan Shizuku / Wireless ADB",
+                            text = "Hubungkan Koneksi Langsung atau Shizuku",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
@@ -150,7 +149,6 @@ fun TargetAppsScreen(
             }
         }
 
-        // Minimalist Header Row with Adaptive Device Tier Subtitle
         item {
             Row(
                 modifier = Modifier
@@ -164,7 +162,7 @@ fun TargetAppsScreen(
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
-                        text = "${caps.hardwareTier.label} · ${caps.totalRamGb.toInt()}GB · ${caps.supportedRefreshRates.maxOrNull() ?: 60}Hz",
+                        text = "Khusus per-app · ${caps.hardwareTier.label} ${caps.totalRamGb.toInt()}GB",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -243,6 +241,7 @@ fun TargetAppsScreen(
                     profile = profile,
                     caps = caps,
                     telemetry = telemetry,
+                    reportedGameFps = gameFpsHints[profile.packageName],
                     enabled = !isBusy,
                     onClickCard = { editingProfile = profile },
                     onQuickLaunch = { vm.applyProfile(profile, launchAfter = true) }
@@ -294,6 +293,7 @@ fun TargetAppsScreen(
                 initial = profile,
                 caps = caps,
                 telemetry = telemetry,
+                reportedGameFps = gameFpsHints[profile.packageName],
                 onSaveAndApply = { updated, launch ->
                     editingProfile = null
                     vm.applyProfile(updated, launchAfter = launch)
@@ -320,12 +320,13 @@ private fun MinimalGameRow(
     profile: AppProfile,
     caps: DeviceCapabilities,
     telemetry: DeviceTelemetry,
+    reportedGameFps: Int?,
     enabled: Boolean,
     onClickCard: () -> Unit,
     onQuickLaunch: () -> Unit
 ) {
-    val resolved = remember(profile, telemetry.batteryTempC, telemetry.batteryLevel, telemetry.isCharging, telemetry.displayWidth) {
-        SmartModeEngine.resolve(profile, caps, telemetry)
+    val resolved = remember(profile, telemetry.batteryTempC, telemetry.batteryLevel, telemetry.isCharging, telemetry.displayWidth, reportedGameFps) {
+        SmartModeEngine.resolve(profile, caps, telemetry, reportedGameFps)
     }
     val active = profile.hasActiveOverride
 
@@ -365,31 +366,23 @@ private fun MinimalGameRow(
                         highlighted = profile.smartMode != SmartProfileMode.NORMAL,
                         isSuccess = active
                     )
-                    if (profile.smartMode != SmartProfileMode.NORMAL) {
-                        val summary = buildString {
-                            if (resolved.downscale != DownscalePreset.ORIGINAL) {
-                                append(resolved.downscale.shortLabel)
-                            } else {
-                                append("Asli")
-                            }
+                    val summary = if (profile.smartMode == SmartProfileMode.NORMAL) {
+                        "Maks ${resolved.maxSupportedFps} FPS"
+                    } else {
+                        buildString {
+                            append(if (resolved.downscale == DownscalePreset.ORIGINAL) "Asli" else resolved.downscale.shortLabel)
                             if (resolved.fpsTarget != FpsTarget.DEFAULT) {
                                 append(" · ")
                                 append(resolved.fpsTarget.label)
                             }
                         }
-                        Text(
-                            text = summary,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                    } else {
-                        Text(
-                            text = "Bawaan HP",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
                 }
             }
 
@@ -416,6 +409,7 @@ private fun ProfileEditorSheet(
     initial: AppProfile,
     caps: DeviceCapabilities,
     telemetry: DeviceTelemetry,
+    reportedGameFps: Int?,
     onSaveAndApply: (AppProfile, Boolean) -> Unit,
     onOptimizeArt: () -> Unit,
     onReset: () -> Unit,
@@ -424,21 +418,23 @@ private fun ProfileEditorSheet(
     var smartMode by remember { mutableStateOf(initial.smartMode) }
     var downscale by remember { mutableStateOf(initial.downscale) }
     var fpsTarget by remember { mutableStateOf(initial.fpsTarget) }
-    var perfMode by remember { mutableStateOf(initial.launchPerfMode) }
-    var cleanBg by remember { mutableStateOf(initial.cleanBackgroundOnLaunch) }
-    var enableDnd by remember { mutableStateOf(initial.enableDndOnLaunch) }
+    var unlockAllFps by remember { mutableStateOf(initial.unlockAllFpsOptions) }
 
     val previewProfile = initial.copy(
         smartMode = smartMode,
         downscale = downscale,
         fpsTarget = fpsTarget,
-        launchPerfMode = perfMode,
-        cleanBackgroundOnLaunch = cleanBg,
-        enableDndOnLaunch = enableDnd
+        unlockAllFpsOptions = unlockAllFps
     )
-    val resolved = SmartModeEngine.resolve(previewProfile, caps, telemetry)
+    val resolved = SmartModeEngine.resolve(previewProfile, caps, telemetry, reportedGameFps)
     val (rw, rh) = resolved.downscale.scaledResolution(telemetry.displayWidth, telemetry.displayHeight)
     val savings = resolved.downscale.gpuPixelSavingsPercent()
+    val deviceMaxHz = caps.supportedRefreshRates.maxOrNull() ?: 60
+    val allowedMaxFps = if (unlockAllFps) deviceMaxHz else resolved.maxSupportedFps
+
+    val availableFpsTargets = FpsTarget.entries.filter { target ->
+        target == FpsTarget.DEFAULT || target.fps <= allowedMaxFps
+    }
 
     Column(
         modifier = Modifier
@@ -451,7 +447,11 @@ private fun ProfileEditorSheet(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(initial.appLabel, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(initial.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = "Khusus app ini · Maks terdeteksi ${resolved.maxSupportedFps} FPS",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             IconButton(onClick = onHide) {
                 Icon(Icons.Outlined.VisibilityOff, contentDescription = "Sembunyikan", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
@@ -460,8 +460,8 @@ private fun ProfileEditorSheet(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Smart Mode Selector (5 Modes)
-        Text("Mode Profil", style = MaterialTheme.typography.labelLarge)
+        // Smart Mode Selector (5 Per-App Modes)
+        Text("Mode Profil App", style = MaterialTheme.typography.labelLarge)
         Spacer(modifier = Modifier.height(6.dp))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -481,7 +481,7 @@ private fun ProfileEditorSheet(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Live Adaptive Preview Card
+        // Live Per-App Adaptive Preview Card
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = MaterialTheme.colorScheme.background,
@@ -498,24 +498,19 @@ private fun ProfileEditorSheet(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary
                 )
-                val detail = buildString {
-                    if (resolved.downscale == DownscalePreset.ORIGINAL) {
-                        append("Resolusi asli (${telemetry.displayWidth}×${telemetry.displayHeight})")
-                    } else {
-                        append("Render ${rw}×${rh} (-$savings% piksel GPU)")
-                    }
-                    if (resolved.cleanBackground) append(" · Bersihkan BG")
-                    if (resolved.enableDnd) append(" · Focus DND")
-                }
                 Text(
-                    text = detail,
+                    text = if (resolved.downscale == DownscalePreset.ORIGINAL) {
+                        "Resolusi asli (${telemetry.displayWidth}×${telemetry.displayHeight}) · Pengaturan sistem tidak diubah"
+                    } else {
+                        "Render ${rw}×${rh} (-$savings% piksel GPU) · Pengaturan sistem tidak diubah"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        // Manual Controls ONLY shown when Kustom is chosen -> keeps preset modes super minimalist!
+        // Manual Per-App Scale & FPS Controls (shown ONLY in Kustom mode)
         if (smartMode == SmartProfileMode.CUSTOM) {
             Spacer(modifier = Modifier.height(14.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -550,9 +545,9 @@ private fun ProfileEditorSheet(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                FpsTarget.entries.forEach { target ->
+                availableFpsTargets.forEach { target ->
                     FilterChip(
-                        selected = fpsTarget == target,
+                        selected = resolved.fpsTarget == target,
                         onClick = { fpsTarget = target },
                         enabled = caps.supportsGameManager,
                         label = { Text(target.label, style = MaterialTheme.typography.labelSmall) }
@@ -560,44 +555,27 @@ private fun ProfileEditorSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Text("Mode Layar saat Buka", style = MaterialTheme.typography.labelLarge)
-            Spacer(modifier = Modifier.height(6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                LaunchPerfMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = perfMode == mode,
-                        onClick = { perfMode = mode },
-                        label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) }
-                    )
+            if (deviceMaxHz > resolved.maxSupportedFps) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Buka opsi hingga ${deviceMaxHz} FPS", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "Game terdeteksi mentok ${resolved.maxSupportedFps} FPS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = unlockAllFps, onCheckedChange = { unlockAllFps = it })
                 }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Bersihkan App Lain", style = MaterialTheme.typography.bodyMedium)
-                    Text("Game & whitelist musik tetap aman", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(checked = cleanBg, onCheckedChange = { cleanBg = it })
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Focus DND", style = MaterialTheme.typography.bodyMedium)
-                    Text("Redam pop-up notifikasi saat main", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(checked = enableDnd, onCheckedChange = { enableDnd = it })
             }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Compact Utility Actions Row (ART & Reset)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             FilledTonalButton(
                 onClick = onOptimizeArt,

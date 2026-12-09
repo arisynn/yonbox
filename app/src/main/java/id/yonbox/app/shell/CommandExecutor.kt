@@ -12,7 +12,7 @@ enum class BackendPreference {
 enum class ActiveBackend(val label: String) {
     NONE("Belum Terhubung"),
     SHIZUKU("Shizuku"),
-    WIRELESS_ADB("Wireless ADB")
+    WIRELESS_ADB("Koneksi Langsung")
 }
 
 data class ExecResult(
