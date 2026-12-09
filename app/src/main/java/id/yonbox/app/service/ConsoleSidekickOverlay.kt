@@ -7,7 +7,11 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.media.AudioManager
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
@@ -20,10 +24,12 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -31,19 +37,22 @@ import id.yonbox.app.YonboxApp
 import id.yonbox.app.domain.ConsoleModeSnapshot
 import id.yonbox.app.ui.console.GameConsoleActivity
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
 
 /**
- * Lightweight native WindowManager floating sidebar (**Yonbox Sidekick**) active during Console Mode:
- * - Zero Compose tree overhead when idle (pure Android Views, < 1MB RAM)
- * - Replaces blocked Control Center & OEM sidebars with:
- *   1. Live telemetry (Battery %, Temp °C, Hz)
- *   2. Wi-Fi & Bluetooth toggles + scoped Wi-Fi/BT Picker launcher
- *   3. Screen Brightness slider
- *   4. Floating-window launcher EXCLUSIVELY for user's excepted apps
- *   5. Quick RAM Clean, Back to PS5 Console Shelf, and 2-tap Exit Console
+ * Polished Yonbox Sidekick — native floating game sidebar active during Yonbox Console:
+ * - Zero stock OEM sidebar clash (replaces HyperOS Sidebar & blocked Control Center)
+ * - Consistent Yonbox Branding Kit v2 styling (#080F32 Deep Navy, #0554F7 Electric Blue, #FFFFFF White)
+ * - Live telemetry cards (Hz, Temp, Battery, Mode)
+ * - Live Performance switcher (Adem / Booster + device Refresh Rate Hz)
+ * - Quick Hardware Deck: Wi-Fi + Picker, Bluetooth + TWS, Blokir Notif toggle, Clean Screenshot
+ * - Custom-styled Brightness & Media Volume sliders
+ * - Quick Game Controls: Bersihkan RAM, Rak Konsol (keeps game alive for instant resume), Tutup Game
+ * - Floating Window launcher (properly proportioned 9:16 bounds) EXCLUSIVELY for user-excepted apps
+ * - 2-tap safe Exit Console footer
  */
 class ConsoleSidekickOverlay(
     private val context: Context,
@@ -62,7 +71,7 @@ class ConsoleSidekickOverlay(
     private var attached = false
 
     private val dimHandleRunnable = Runnable {
-        handleView?.animate()?.alpha(0.38f)?.setDuration(300L)?.start()
+        handleView?.animate()?.alpha(0.35f)?.setDuration(300L)?.start()
     }
 
     private val resetExitConfirmRunnable = Runnable {
@@ -82,7 +91,7 @@ class ConsoleSidekickOverlay(
     fun refreshIfExpanded() {
         mainHandler.post {
             if (isExpanded) {
-                hidePanelInternal()
+                hidePanelInternal(animate = false)
                 showPanelInternal()
             }
         }
@@ -92,10 +101,8 @@ class ConsoleSidekickOverlay(
         mainHandler.post {
             mainHandler.removeCallbacks(dimHandleRunnable)
             mainHandler.removeCallbacks(resetExitConfirmRunnable)
-            hidePanelInternal()
-            handleView?.let { v ->
-                runCatching { wm.removeView(v) }
-            }
+            hidePanelInternal(animate = false)
+            handleView?.let { v -> runCatching { wm.removeView(v) } }
             handleView = null
             handleParams = null
             attached = false
@@ -104,40 +111,34 @@ class ConsoleSidekickOverlay(
 
     @SuppressLint("ClickableViewAccessibility")
     private fun attachHandle() {
-        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
-        }
+        val overlayType = overlayWindowType()
 
         val container = FrameLayout(context).apply {
-            val bg = GradientDrawable().apply {
-                setColor(Color.parseColor("#CC080F32"))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#D9080F32"))
                 cornerRadii = floatArrayOf(
-                    dpF(10), dpF(10),
+                    dpF(12), dpF(12),
                     0f, 0f,
                     0f, 0f,
-                    dpF(10), dpF(10)
+                    dpF(12), dpF(12)
                 )
-                setStroke(dp(1), Color.parseColor("#883E84FF"))
+                setStroke(dp(1), Color.parseColor("#880554F7"))
             }
-            background = bg
-            alpha = 0.85f
+            alpha = 0.88f
         }
 
-        val accentBar = View(context).apply {
+        val glowStrip = View(context).apply {
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#3E84FF"))
                 cornerRadius = dpF(4)
             }
-            layoutParams = FrameLayout.LayoutParams(dp(4), dp(36), Gravity.CENTER)
+            layoutParams = FrameLayout.LayoutParams(dp(3), dp(34), Gravity.CENTER)
         }
-        container.addView(accentBar)
+        container.addView(glowStrip)
 
         val params = WindowManager.LayoutParams(
-            dp(16),
-            dp(64),
+            dp(14),
+            dp(62),
             overlayType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -145,7 +146,7 @@ class ConsoleSidekickOverlay(
         ).apply {
             gravity = Gravity.END or Gravity.TOP
             x = 0
-            y = dp(120)
+            y = dp(110)
         }
 
         var initialY = 0
@@ -157,7 +158,7 @@ class ConsoleSidekickOverlay(
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     mainHandler.removeCallbacks(dimHandleRunnable)
-                    v.animate().alpha(0.95f).setDuration(100L).start()
+                    v.animate().alpha(0.98f).setDuration(90L).start()
                     initialY = params.y
                     initialTouchX = event.rawX
                     initialTouchY = event.rawY
@@ -171,18 +172,14 @@ class ConsoleSidekickOverlay(
                         dragged = true
                         params.y = (initialY + dy.toInt()).coerceAtLeast(dp(24))
                         runCatching { wm.updateViewLayout(v, params) }
-                    } else if (dx < -dp(22)) {
+                    } else if (dx < -dp(20)) {
                         dragged = true
                         showPanelInternal()
                     }
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (!dragged) {
-                        showPanelInternal()
-                    } else {
-                        scheduleHandleDim()
-                    }
+                    if (!dragged) showPanelInternal() else scheduleHandleDim()
                     true
                 }
                 else -> false
@@ -203,7 +200,7 @@ class ConsoleSidekickOverlay(
 
     private fun scheduleHandleDim() {
         mainHandler.removeCallbacks(dimHandleRunnable)
-        mainHandler.postDelayed(dimHandleRunnable, 2800L)
+        mainHandler.postDelayed(dimHandleRunnable, 2600L)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -212,25 +209,45 @@ class ConsoleSidekickOverlay(
         val snapshot = app.repository.consoleSnapshot.value
         if (!snapshot.active) return
 
-        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
+        val dm = context.resources.displayMetrics
+        val maxPanelH = (dm.heightPixels * 0.90f).toInt()
+        val panelW = dp(312).coerceAtMost((dm.widthPixels * 0.88f).toInt())
+
+        val wrapper = FrameLayout(context).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F5080F32"))
+                cornerRadius = dpF(20)
+                setStroke(dp(1), Color.parseColor("#553E84FF"))
+            }
+            alpha = 0f
+            scaleX = 0.94f
+            scaleY = 0.94f
         }
 
-        val root = buildSidekickPanelView(snapshot)
-        root.setOnTouchListener { _, event ->
+        val scroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        scroll.addView(buildPanelContent(snapshot))
+        wrapper.addView(
+            scroll,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        wrapper.setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
-                hidePanelInternal()
+                hidePanelInternal(animate = true)
                 true
             } else false
         }
 
         val params = WindowManager.LayoutParams(
-            dp(278),
+            panelW,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            overlayType,
+            overlayWindowType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
@@ -238,237 +255,413 @@ class ConsoleSidekickOverlay(
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            x = dp(10)
+            x = dp(12)
             y = 0
         }
 
+        wrapper.measure(
+            View.MeasureSpec.makeMeasureSpec(panelW, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(maxPanelH, View.MeasureSpec.AT_MOST)
+        )
+        if (wrapper.measuredHeight > maxPanelH) {
+            params.height = maxPanelH
+        }
+
         val added = runCatching {
-            wm.addView(root, params)
+            wm.addView(wrapper, params)
             true
         }.getOrDefault(false)
 
         if (added) {
-            panelView = root
+            panelView = wrapper
             isExpanded = true
             handleView?.visibility = View.GONE
+            wrapper.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(160L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
         }
     }
 
-    private fun hidePanelInternal() {
+    private fun hidePanelInternal(animate: Boolean) {
         exitConfirmPending = false
         mainHandler.removeCallbacks(resetExitConfirmRunnable)
-        panelView?.let { v ->
-            runCatching { wm.removeView(v) }
-        }
+        val current = panelView ?: return
         panelView = null
         isExpanded = false
         handleView?.visibility = View.VISIBLE
         scheduleHandleDim()
+
+        if (animate) {
+            current.animate()
+                .alpha(0f)
+                .scaleX(0.95f)
+                .scaleY(0.95f)
+                .setDuration(110L)
+                .withEndAction { runCatching { wm.removeView(current) } }
+                .start()
+        } else {
+            runCatching { wm.removeView(current) }
+        }
     }
 
-    private fun buildSidekickPanelView(snapshot: ConsoleModeSnapshot): View {
-        val panel = LinearLayout(context).apply {
+    private fun buildPanelContent(snapshot: ConsoleModeSnapshot): View {
+        val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F0080F32"))
-                cornerRadius = dpF(18)
-                setStroke(dp(1), Color.parseColor("#663E84FF"))
-            }
         }
 
-        // === 1. Header Row ===
+        // === 1. Brand Header ===
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(10))
         }
-        val title = TextView(context).apply {
-            text = "Yonbox Sidekick"
+        val brandTitle = TextView(context).apply {
+            text = "Yonbox"
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val badge = TextView(context).apply {
-            text = "${snapshot.options.targetHz}Hz"
-            setTextColor(Color.parseColor("#93C5FD"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            setPadding(dp(7), dp(2), dp(7), dp(2))
-            background = pillBg("#330554F7", "#663E84FF")
-        }
-        val closeBtn = TextView(context).apply {
-            text = "✕"
-            setTextColor(Color.parseColor("#98A7D1"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setPadding(dp(10), dp(2), dp(2), dp(2))
-            setOnClickListener { hidePanelInternal() }
+            typeface = Typeface.DEFAULT_BOLD
         }
-        header.addView(title)
-        header.addView(badge)
-        header.addView(closeBtn)
-        panel.addView(header)
-
-        // === 2. Telemetry Strip ===
-        val (batPct, tempC) = readBatterySnapshot()
-        val telemetryTv = TextView(context).apply {
-            text = "Baterai $batPct% · ${"%.1f".format(Locale.US, tempC)}°C · Isolasi & Blokir Notif Aktif"
-            setTextColor(Color.parseColor("#98A7D1"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            setPadding(0, dp(4), 0, dp(8))
-        }
-        panel.addView(telemetryTv)
-
-        // === 3. Wi-Fi & Bluetooth Quick Deck (Replaces Blocked Control Center) ===
-        val connRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
+        val sidekickTag = TextView(context).apply {
+            text = "SIDEKICK"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(7), dp(2), dp(7), dp(2))
+            background = solidPill("#0554F7", radiusDp = 6)
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(7) }
+        }
+        val spacer = View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+        }
+        val activeGameText = snapshot.activeGamePackage?.let { resolveLabel(it) }
+        val gamePill = if (activeGameText != null) {
+            TextView(context).apply {
+                text = activeGameText
+                setTextColor(Color.parseColor("#A7F3D0"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                maxWidth = dp(90)
+                setPadding(dp(7), dp(2), dp(7), dp(2))
+                background = borderedCard("#1F10B981", "#5510B981", radiusDp = 99)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(6) }
+            }
+        } else null
+        val closeCircle = TextView(context).apply {
+            text = "✕"
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            background = borderedCard("#18FFFFFF", "#2BFFFFFF", radiusDp = 99)
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
+            setOnClickListener { hidePanelInternal(animate = true) }
+        }
+        header.addView(brandTitle)
+        header.addView(sidekickTag)
+        header.addView(spacer)
+        if (gamePill != null) header.addView(gamePill)
+        header.addView(closeCircle)
+        root.addView(header)
+
+        // === 2. 4-Column Live Telemetry Strip ===
+        val (batPct, tempC) = readBatterySnapshot()
+        val tempColor = when {
+            tempC >= 43f -> "#FCA5A5"
+            tempC >= 40f -> "#FCD34D"
+            else -> "#6EE7B7"
+        }
+        val metricsRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(10))
+        }
+        metricsRow.addView(makeMetricTile("LAYAR", "${snapshot.options.targetHz}Hz", "#60A5FA"), weightedParams(1f, dp(6)))
+        metricsRow.addView(makeMetricTile("SUHU", "${"%.1f".format(Locale.US, tempC)}°C", tempColor), weightedParams(1f, dp(6)))
+        metricsRow.addView(makeMetricTile("BATERAI", "$batPct%", "#FFFFFF"), weightedParams(1f, dp(6)))
+        metricsRow.addView(
+            makeMetricTile(
+                "MODE",
+                if (snapshot.options.wildBoost) "Booster" else "Adem",
+                if (snapshot.options.wildBoost) "#FCD34D" else "#6EE7B7"
+            ),
+            weightedParams(1f, 0)
+        )
+        root.addView(metricsRow)
+
+        // === 3. Live Performance Mode & Refresh Rate Switcher ===
+        root.addView(makeSectionLabel("PERFORMA & REFRESH RATE"))
+        val perfRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(10))
+        }
+        val ademActive = !snapshot.options.wildBoost
+        perfRow.addView(
+            makeSelectablePill("Adem", ademActive) {
+                scope.launch {
+                    val res = app.controller.setConsolePerfMode(false, snapshot.options.targetHz)
+                    showShortToast(res.message)
+                    refreshIfExpanded()
+                }
+            },
+            weightedParams(1f, dp(5))
+        )
+        perfRow.addView(
+            makeSelectablePill("Booster", snapshot.options.wildBoost) {
+                scope.launch {
+                    val res = app.controller.setConsolePerfMode(true, snapshot.options.targetHz)
+                    showShortToast(res.message)
+                    refreshIfExpanded()
+                }
+            },
+            weightedParams(1f, dp(8))
+        )
+        val supportedRates = app.controller.capabilities.supportedRefreshRates
+            .filter { it in listOf(60, 90, 120, 144) }
+            .ifEmpty { listOf(60) }
+            .takeLast(3)
+        supportedRates.forEachIndexed { idx, hz ->
+            perfRow.addView(
+                makeSelectablePill("${hz}Hz", snapshot.options.targetHz == hz) {
+                    scope.launch {
+                        val res = app.controller.setConsolePerfMode(snapshot.options.wildBoost, hz)
+                        showShortToast(res.message)
+                        refreshIfExpanded()
+                    }
+                },
+                weightedParams(0.85f, if (idx < supportedRates.lastIndex) dp(4) else 0)
             )
         }
+        root.addView(perfRow)
 
+        // === 4. Quick Controls 2x2 Deck (Wi-Fi, Bluetooth, Blokir Notif, Screenshot) ===
+        root.addView(makeSectionLabel("KONTROL CEPAT"))
         val wifiOn = isWifiEnabled()
-        val wifiToggle = makeActionChip(
-            label = if (wifiOn) "Wi-Fi ON" else "Wi-Fi OFF",
-            bgHex = if (wifiOn) "#330554F7" else "#1FFFFFFF",
-            borderHex = if (wifiOn) "#883E84FF" else "#33FFFFFF",
-            textHex = if (wifiOn) "#DBEAFE" else "#CBD5E1"
-        ) {
-            val next = !isWifiEnabled()
-            scope.launch {
-                app.controller.toggleConsoleWifi(next)
-                mainHandler.postDelayed({ refreshIfExpanded() }, 450L)
-            }
-            showShortToast(if (next) "Menyalakan Wi-Fi..." else "Mematikan Wi-Fi...")
-        }
-        val wifiPick = makeActionChip(
-            label = "Pilih",
-            bgHex = "#1AFFFFFF",
-            borderHex = "#33FFFFFF",
-            textHex = "#FFFFFF"
-        ) {
-            hidePanelInternal()
-            ConsoleGuardService.allowConnectivityPanel(60_000L)
-            openWifiPicker()
-        }
-
         val btOn = isBluetoothEnabled()
-        val btToggle = makeActionChip(
-            label = if (btOn) "BT ON" else "BT OFF",
-            bgHex = if (btOn) "#330554F7" else "#1FFFFFFF",
-            borderHex = if (btOn) "#883E84FF" else "#33FFFFFF",
-            textHex = if (btOn) "#DBEAFE" else "#CBD5E1"
-        ) {
-            val next = !isBluetoothEnabled()
-            scope.launch {
-                app.controller.toggleConsoleBluetooth(next)
-                mainHandler.postDelayed({ refreshIfExpanded() }, 450L)
-            }
-            showShortToast(if (next) "Menyalakan Bluetooth..." else "Mematikan Bluetooth...")
-        }
-        val btPick = makeActionChip(
-            label = "TWS",
-            bgHex = "#1AFFFFFF",
-            borderHex = "#33FFFFFF",
-            textHex = "#FFFFFF"
-        ) {
-            hidePanelInternal()
-            ConsoleGuardService.allowConnectivityPanel(60_000L)
-            openBluetoothPicker()
-        }
+        val dndOn = snapshot.options.focusDnd
 
-        connRow.addView(wifiToggle, weightedParams(1.25f, endMargin = dp(4)))
-        connRow.addView(wifiPick, weightedParams(0.75f, endMargin = dp(6)))
-        connRow.addView(btToggle, weightedParams(1.1f, endMargin = dp(4)))
-        connRow.addView(btPick, weightedParams(0.75f, endMargin = 0))
-        panel.addView(connRow)
-
-        // === 4. Brightness Slider ===
-        val brightRow = LinearLayout(context).apply {
+        val gridRow1 = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(8), 0, dp(6))
+            setPadding(0, 0, 0, dp(6))
         }
-        val brightLabel = TextView(context).apply {
-            text = "Layar"
-            setTextColor(Color.parseColor("#CBD5E1"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setPadding(0, 0, dp(6), 0)
+        gridRow1.addView(
+            makeSplitControlCard(
+                title = "Wi-Fi",
+                subtitle = if (wifiOn) "Aktif" else "Mati",
+                active = wifiOn,
+                subActionLabel = "Jaringan ›",
+                onMainClick = {
+                    val next = !isWifiEnabled()
+                    scope.launch {
+                        app.controller.toggleConsoleWifi(next)
+                        delay(450L)
+                        refreshIfExpanded()
+                    }
+                },
+                onSubClick = {
+                    hidePanelInternal(animate = false)
+                    ConsoleGuardService.allowConnectivityPanel(60_000L)
+                    openWifiPicker()
+                }
+            ),
+            weightedParams(1f, dp(6))
+        )
+        gridRow1.addView(
+            makeSplitControlCard(
+                title = "Bluetooth",
+                subtitle = if (btOn) "Aktif" else "Mati",
+                active = btOn,
+                subActionLabel = "TWS ›",
+                onMainClick = {
+                    val next = !isBluetoothEnabled()
+                    scope.launch {
+                        app.controller.toggleConsoleBluetooth(next)
+                        delay(450L)
+                        refreshIfExpanded()
+                    }
+                },
+                onSubClick = {
+                    hidePanelInternal(animate = false)
+                    ConsoleGuardService.allowConnectivityPanel(60_000L)
+                    openBluetoothPicker()
+                }
+            ),
+            weightedParams(1f, 0)
+        )
+        root.addView(gridRow1)
+
+        val gridRow2 = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(10))
+        }
+        gridRow2.addView(
+            makeSimpleControlCard(
+                title = "Blokir Notif",
+                subtitle = if (dndOn) "Aktif" else "Dijeda",
+                active = dndOn
+            ) {
+                scope.launch {
+                    val res = app.controller.toggleConsoleDnd(!dndOn)
+                    showShortToast(res.message)
+                    refreshIfExpanded()
+                }
+            },
+            weightedParams(1f, dp(6))
+        )
+        gridRow2.addView(
+            makeSimpleControlCard(
+                title = "Screenshot",
+                subtitle = "Tangkap Layar",
+                active = false
+            ) {
+                hidePanelInternal(animate = false)
+                scope.launch {
+                    delay(280L)
+                    val res = app.controller.captureConsoleScreenshot()
+                    showShortToast(res.message)
+                }
+            },
+            weightedParams(1f, 0)
+        )
+        root.addView(gridRow2)
+
+        // === 5. Custom-Styled Brightness & Media Volume Sliders ===
+        val slidersCard = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = borderedCard("#FF0E1848", "#2B3E84FF", radiusDp = 12)
         }
         val currentBright = runCatching {
             Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 140)
         }.getOrDefault(140).coerceIn(15, 255)
-        val seekBar = SeekBar(context).apply {
-            max = 245
-            progress = (currentBright - 10).coerceIn(0, 245)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, value: Int, fromUser: Boolean) {
-                    if (fromUser) {
-                        val bVal = (value + 10).coerceIn(10, 255)
-                        scope.launch { app.controller.setConsoleBrightness(bVal) }
-                    }
+        slidersCard.addView(
+            makeStyledSliderRow(
+                label = "Layar",
+                initialPct = ((currentBright * 100) / 255).coerceIn(5, 100)
+            ) { pct ->
+                val bVal = ((pct * 255) / 100).coerceIn(12, 255)
+                scope.launch { app.controller.setConsoleBrightness(bVal) }
+            }
+        )
+
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val maxVol = (am?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15).coerceAtLeast(1)
+        val curVol = am?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: (maxVol / 2)
+        slidersCard.addView(
+            makeStyledSliderRow(
+                label = "Volume",
+                initialPct = ((curVol * 100) / maxVol).coerceIn(0, 100),
+                topMarginDp = 6
+            ) { pct ->
+                val targetVol = ((pct * maxVol) / 100).coerceIn(0, maxVol)
+                runCatching { am?.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0) }
+            }
+        )
+        root.addView(
+            slidersCard,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        )
+
+        // === 6. Game Utilities Row (RAM, Rak Konsol, Tutup Game) ===
+        val utilsRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(10))
+        }
+        utilsRow.addView(
+            makeUtilityButton("Bersihkan RAM", "#19265E", "#3B4F9A", "#E2E8F0") {
+                hidePanelInternal(animate = true)
+                scope.launch {
+                    val res = app.controller.cleanConsoleBackgroundRam()
+                    showShortToast(res.message)
                 }
-                override fun onStartTrackingTouch(sb: SeekBar?) = Unit
-                override fun onStopTrackingTouch(sb: SeekBar?) = Unit
-            })
+            },
+            weightedParams(1f, dp(5))
+        )
+        utilsRow.addView(
+            makeUtilityButton("Rak Konsol", "#142D78", "#553E84FF", "#DBEAFE") {
+                hidePanelInternal(animate = false)
+                val intent = Intent(context, GameConsoleActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+                runCatching { context.startActivity(intent) }
+            },
+            weightedParams(1f, dp(5))
+        )
+        if (!snapshot.activeGamePackage.isNullOrBlank()) {
+            utilsRow.addView(
+                makeUtilityButton("Tutup Game", "#3B1B2E", "#88EF4444", "#FECACA") {
+                    val pkg = snapshot.activeGamePackage
+                    hidePanelInternal(animate = false)
+                    scope.launch {
+                        val res = app.controller.closeGameFromConsole(pkg)
+                        showShortToast(res.message)
+                        val intent = Intent(context, GameConsoleActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        }
+                        runCatching { context.startActivity(intent) }
+                    }
+                },
+                weightedParams(1f, 0)
+            )
         }
-        brightRow.addView(brightLabel)
-        brightRow.addView(seekBar)
-        panel.addView(brightRow)
+        root.addView(utilsRow)
 
-        // === 5. Floating Window Exceptions Shelf (EXCLUSIVELY user-excepted apps) ===
-        val sectionTitle = TextView(context).apply {
-            text = "APP PENGECUALIAN (FLOATING WINDOW)"
-            setTextColor(Color.parseColor("#98A7D1"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setPadding(0, dp(4), 0, dp(6))
-        }
-        panel.addView(sectionTitle)
-
+        // === 7. Excepted Apps — Floating Window Shelf ===
+        root.addView(makeSectionLabel("APP PENGECUALIAN · JENDELA MELAYANG"))
         val exceptedPkgs = (snapshot.options.keepBackgroundPackages + snapshot.options.extraConsoleShelfPackages)
             .distinct()
             .sorted()
 
         if (exceptedPkgs.isEmpty()) {
-            val emptyHint = TextView(context).apply {
-                text = "Semua app non-game terkunci beku. Tambahkan di Pengecualian Konsol untuk akses melayang di sini."
-                setTextColor(Color.parseColor("#7D8EB8"))
+            val emptyBox = TextView(context).apply {
+                text = "Semua app non-game terkunci beku. Tambahkan di Pengecualian Konsol untuk membukanya secara melayang di sini."
+                setTextColor(Color.parseColor("#8899C2"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 setPadding(dp(10), dp(8), dp(10), dp(8))
-                background = pillBg("#14FFFFFF", "#22FFFFFF", radiusDp = 12)
+                background = borderedCard("#FF0E1848", "#22FFFFFF", radiusDp = 12)
             }
-            panel.addView(emptyHint)
+            root.addView(emptyBox)
         } else {
-            val scroll = HorizontalScrollView(context).apply {
+            val hScroll = HorizontalScrollView(context).apply {
                 isHorizontalScrollBarEnabled = false
             }
-            val row = LinearLayout(context).apply {
+            val appRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
             }
             exceptedPkgs.forEach { pkg ->
-                val item = LinearLayout(context).apply {
+                val tile = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
-                    setPadding(dp(6), dp(6), dp(6), dp(6))
-                    background = pillBg("#18FFFFFF", "#2EFFFFFF", radiusDp = 12)
-                    layoutParams = LinearLayout.LayoutParams(dp(62), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    setPadding(dp(8), dp(7), dp(8), dp(7))
+                    background = borderedCard("#FF101C52", "#333E84FF", radiusDp = 14)
+                    layoutParams = LinearLayout.LayoutParams(dp(68), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                         marginEnd = dp(6)
                     }
                     setOnClickListener {
-                        hidePanelInternal()
+                        hidePanelInternal(animate = false)
                         scope.launch {
                             val res = app.controller.launchFloatingExceptionApp(pkg)
                             if (!res.success) showShortToast(res.message)
                         }
                     }
                 }
-                val iconView = ImageView(context).apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+                val icon = ImageView(context).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
                     runCatching { setImageDrawable(context.packageManager.getApplicationIcon(pkg)) }
                 }
-                val labelView = TextView(context).apply {
+                val name = TextView(context).apply {
                     text = resolveLabel(pkg)
                     setTextColor(Color.WHITE)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
@@ -477,51 +670,276 @@ class ConsoleSidekickOverlay(
                     gravity = Gravity.CENTER
                     setPadding(0, dp(4), 0, 0)
                 }
-                item.addView(iconView)
-                item.addView(labelView)
-                row.addView(item)
+                tile.addView(icon)
+                tile.addView(name)
+                appRow.addView(tile)
             }
-            scroll.addView(row)
-            panel.addView(scroll)
+            hScroll.addView(appRow)
+            root.addView(hScroll)
         }
 
-        // === 6. Quick Actions Row: RAM, Konsol, 2-Tap Keluar ===
-        val actionsRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(10), 0, 0)
-        }
-        val ramBtn = makeActionChip("RAM", "#1FFFFFFF", "#33FFFFFF", "#FFFFFF") {
-            hidePanelInternal()
-            scope.launch {
-                val res = app.controller.cleanConsoleBackgroundRam()
-                showShortToast(res.message)
+        // === 8. Footer: 2-Tap Exit Yonbox Console ===
+        lateinit var exitFooter: TextView
+        exitFooter = TextView(context).apply {
+            text = "Keluar dari Yonbox Console"
+            setTextColor(Color.parseColor("#FECACA"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            background = borderedCard("#2EEf4444", "#88EF4444", radiusDp = 12)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+            setOnClickListener {
+                if (!exitConfirmPending) {
+                    exitConfirmPending = true
+                    exitFooter.text = "Ketuk sekali lagi untuk keluar & pulihkan HP"
+                    exitFooter.background = borderedCard("#55EF4444", "#FFEF4444", radiusDp = 12)
+                    mainHandler.removeCallbacks(resetExitConfirmRunnable)
+                    mainHandler.postDelayed(resetExitConfirmRunnable, 3200L)
+                } else {
+                    hidePanelInternal(animate = false)
+                    onRequestExitConsole()
+                }
             }
         }
-        val consoleBtn = makeActionChip("Rak PS5", "#330554F7", "#883E84FF", "#DBEAFE") {
-            hidePanelInternal()
-            val intent = Intent(context, GameConsoleActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            }
-            runCatching { context.startActivity(intent) }
+        root.addView(exitFooter)
+
+        return root
+    }
+
+    private fun makeSectionLabel(text: String): TextView {
+        return TextView(context).apply {
+            this.text = text
+            setTextColor(Color.parseColor("#8C9EC9"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.08f
+            setPadding(dp(2), 0, 0, dp(5))
         }
-        lateinit var exitBtn: TextView
-        exitBtn = makeActionChip("Keluar", "#33EF4444", "#AAEF4444", "#FECACA") {
-            if (!exitConfirmPending) {
-                exitConfirmPending = true
-                exitBtn.text = "Tap Lagi!"
-                mainHandler.removeCallbacks(resetExitConfirmRunnable)
-                mainHandler.postDelayed(resetExitConfirmRunnable, 3000L)
+    }
+
+    private fun makeMetricTile(label: String, value: String, valueHex: String): View {
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(6), dp(4), dp(6))
+            background = borderedCard("#FF0E1848", "#223E84FF", radiusDp = 11)
+            addView(
+                TextView(context).apply {
+                    text = label
+                    setTextColor(Color.parseColor("#8899C2"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                }
+            )
+            addView(
+                TextView(context).apply {
+                    text = value
+                    setTextColor(Color.parseColor(valueHex))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(0, dp(1), 0, 0)
+                }
+            )
+        }
+    }
+
+    private fun makeSelectablePill(label: String, selected: Boolean, onClick: () -> Unit): TextView {
+        return TextView(context).apply {
+            text = label
+            setTextColor(if (selected) Color.WHITE else Color.parseColor("#98A7D1"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(7), dp(4), dp(7))
+            background = if (selected) {
+                borderedCard("#FF0554F7", "#AA60A5FA", radiusDp = 10)
             } else {
-                hidePanelInternal()
-                onRequestExitConsole()
+                borderedCard("#FF0E1848", "#22FFFFFF", radiusDp = 10)
+            }
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun makeSplitControlCard(
+        title: String,
+        subtitle: String,
+        active: Boolean,
+        subActionLabel: String,
+        onMainClick: () -> Unit,
+        onSubClick: () -> Unit
+    ): View {
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(8), dp(6), dp(8))
+            background = if (active) {
+                borderedCard("#2E0554F7", "#883E84FF", radiusDp = 12)
+            } else {
+                borderedCard("#FF0E1848", "#22FFFFFF", radiusDp = 12)
             }
         }
-        actionsRow.addView(ramBtn, weightedParams(1f, endMargin = dp(6)))
-        actionsRow.addView(consoleBtn, weightedParams(1f, endMargin = dp(6)))
-        actionsRow.addView(exitBtn, weightedParams(1.05f, endMargin = 0))
-        panel.addView(actionsRow)
+        val left = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener { onMainClick() }
+            addView(
+                TextView(context).apply {
+                    text = title
+                    setTextColor(Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                }
+            )
+            addView(
+                TextView(context).apply {
+                    text = subtitle
+                    setTextColor(Color.parseColor(if (active) "#93C5FD" else "#8899C2"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                }
+            )
+        }
+        val subBtn = TextView(context).apply {
+            text = subActionLabel
+            setTextColor(Color.parseColor("#DBEAFE"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            setPadding(dp(7), dp(5), dp(7), dp(5))
+            background = borderedCard("#1FFFFFFF", "#33FFFFFF", radiusDp = 8)
+            setOnClickListener { onSubClick() }
+        }
+        card.addView(left)
+        card.addView(subBtn)
+        return card
+    }
 
-        return panel
+    private fun makeSimpleControlCard(
+        title: String,
+        subtitle: String,
+        active: Boolean,
+        onClick: () -> Unit
+    ): View {
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = if (active) {
+                borderedCard("#2410B981", "#7710B981", radiusDp = 12)
+            } else {
+                borderedCard("#FF0E1848", "#22FFFFFF", radiusDp = 12)
+            }
+            setOnClickListener { onClick() }
+            addView(
+                TextView(context).apply {
+                    text = title
+                    setTextColor(Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                }
+            )
+            addView(
+                TextView(context).apply {
+                    text = subtitle
+                    setTextColor(Color.parseColor(if (active) "#6EE7B7" else "#8899C2"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                }
+            )
+        }
+    }
+
+    private fun makeStyledSliderRow(
+        label: String,
+        initialPct: Int,
+        topMarginDp: Int = 0,
+        onChanged: (Int) -> Unit
+    ): View {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(topMarginDp) }
+        }
+        val nameTv = TextView(context).apply {
+            text = label
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(dp(46), LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+        val pctTv = TextView(context).apply {
+            text = "$initialPct%"
+            setTextColor(Color.parseColor("#93C5FD"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(dp(34), LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+        val trackBg = GradientDrawable().apply {
+            setColor(Color.parseColor("#253573"))
+            cornerRadius = dpF(4)
+            setSize(-1, dp(5))
+        }
+        val trackFill = ClipDrawable(
+            GradientDrawable().apply {
+                setColor(Color.parseColor("#0554F7"))
+                cornerRadius = dpF(4)
+                setSize(-1, dp(5))
+            },
+            Gravity.START,
+            ClipDrawable.HORIZONTAL
+        )
+        val layer = LayerDrawable(arrayOf(trackBg, trackFill)).apply {
+            setId(0, android.R.id.background)
+            setId(1, android.R.id.progress)
+        }
+        val thumbDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.WHITE)
+            setStroke(dp(2), Color.parseColor("#0554F7"))
+            setSize(dp(15), dp(15))
+        }
+        val seekBar = SeekBar(context).apply {
+            max = 100
+            progress = initialPct
+            progressDrawable = layer
+            thumb = thumbDrawable
+            splitTrack = false
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            layoutParams = LinearLayout.LayoutParams(0, dp(26), 1f)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, value: Int, fromUser: Boolean) {
+                    pctTv.text = "$value%"
+                    if (fromUser) onChanged(value)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) = Unit
+                override fun onStopTrackingTouch(sb: SeekBar?) = Unit
+            })
+        }
+        row.addView(nameTv)
+        row.addView(seekBar)
+        row.addView(pctTv)
+        return row
+    }
+
+    private fun makeUtilityButton(
+        label: String,
+        bgHex: String,
+        borderHex: String,
+        textHex: String,
+        onClick: () -> Unit
+    ): TextView {
+        return TextView(context).apply {
+            text = label
+            setTextColor(Color.parseColor(textHex))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(6), dp(8), dp(6), dp(8))
+            background = borderedCard(bgHex, borderHex, radiusDp = 10)
+            setOnClickListener { onClick() }
+        }
     }
 
     private fun openWifiPicker() {
@@ -529,9 +947,7 @@ class ConsoleSidekickOverlay(
             Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
         } else {
             Intent(Settings.ACTION_WIFI_SETTINGS)
-        }.apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
+        }.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
         val ok = runCatching {
             context.startActivity(intent)
             true
@@ -579,26 +995,21 @@ class ConsoleSidekickOverlay(
         }.getOrDefault(pkg)
     }
 
-    private fun makeActionChip(
-        label: String,
-        bgHex: String,
-        borderHex: String,
-        textHex: String,
-        onClick: () -> Unit
-    ): TextView {
-        return TextView(context).apply {
-            text = label
-            setTextColor(Color.parseColor(textHex))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setPadding(dp(6), dp(7), dp(6), dp(7))
-            background = pillBg(bgHex, borderHex, radiusDp = 10)
-            setOnClickListener { onClick() }
+    private fun overlayWindowType(): Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+    } else {
+        @Suppress("DEPRECATION")
+        WindowManager.LayoutParams.TYPE_PHONE
+    }
+
+    private fun solidPill(bgHex: String, radiusDp: Int): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(Color.parseColor(bgHex))
+            cornerRadius = dpF(radiusDp)
         }
     }
 
-    private fun pillBg(bgHex: String, borderHex: String, radiusDp: Int = 99): GradientDrawable {
+    private fun borderedCard(bgHex: String, borderHex: String, radiusDp: Int): GradientDrawable {
         return GradientDrawable().apply {
             setColor(Color.parseColor(bgHex))
             cornerRadius = dpF(radiusDp)

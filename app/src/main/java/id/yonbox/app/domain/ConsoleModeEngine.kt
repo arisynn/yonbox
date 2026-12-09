@@ -36,14 +36,16 @@ data class ConsoleModeSnapshot(
 )
 
 /**
- * Pure, unit-testable engine for **Yonbox Console Mode** (`v0.2.0-beta.2`):
- * - Locks Home button to Yonbox Console via `.ConsoleHomeAlias` + `android.app.role.HOME`
+ * Pure, unit-testable engine for **Yonbox Console** (`v0.2.0-beta.3`):
+ * - Assigns Yonbox Console cleanly as the temporary primary Home launcher (`android.app.role.HOME` + `set-home-activity`)
+ *   so pressing Home OR quitting a game directly returns to Yonbox Console instead of Android Home
  * - Disables Notification Shade / Quick Settings / Recents / Heads-up Peek natively via `cmd statusbar send-disable-flag`
- * - Freezes (`pm suspend` / `SuspendAppHelper suspend_console`) ALL non-game & non-exception apps (both 3rd-party & bloatware)
- * - Suppresses HyperOS floating sidebar (`dock_switch_status=0`) & enables Android Freeform (`--windowingMode 5`) for Yonbox Sidekick
- * - Prioritizes network via `cmd netpolicy set restrict-background true` + per-UID whitelist + Wi-Fi/BLE scan suppression
- * - Never suspends core OS infrastructure (`SystemUI`, `Settings`, `Phone/Telecom`, `Clock`, `PhotoPicker`, `Stock Launcher`, `Keyboard`, `Shizuku`, `Yonbox`)
- * - 100% reversible with pre-activation state backup, ordered Home restoration, and reboot failsafe thaw helper
+ *   (intentionally keeps `home` enabled so Home always returns to Yonbox Console while keeping games alive for resume!)
+ * - Freezes (`pm suspend` / `SuspendAppHelper suspend_console`) ALL non-game & non-exception apps (both 3rd-party & preinstalled bloat)
+ * - Fully suppresses HyperOS floating sidebar & Game Turbo overlay (`dock_switch_status=0`, `side_button=0`, `pref_open_game_booster=0`,
+ *   `SYSTEM_ALERT_WINDOW ignore` on `com.miui.securitycenter` & `com.miui.securityadd`) so ONLY Yonbox Sidekick is active
+ * - Launches user-excepted apps in properly proportioned Freeform Floating Windows (`--windowingMode 5` + `am task resize`)
+ * - 100% reversible with full pre-activation state backup, ordered Home restoration, and reboot failsafe thaw helper
  */
 object ConsoleModeEngine {
 
@@ -60,7 +62,7 @@ object ConsoleModeEngine {
     /**
      * Bare system/connectivity safety packages that must NEVER be force-stopped or suspended
      * (protects both Official & Beta side-by-side installs, Shizuku, keyboards, emergency dialer,
-     * SystemUI, Settings, PermissionController, PhotoPicker, and stock launchers).
+     * SystemUI, Settings, PermissionController, Stock Launchers).
      */
     val CONSOLE_SAFETY_PACKAGES = setOf(
         OFFICIAL_PACKAGE,
@@ -119,6 +121,7 @@ object ConsoleModeEngine {
         Triple("PREV_HEADS_UP", "global", "heads_up_notifications_enabled"),
         Triple("PREV_BUBBLES", "secure", "notification_bubbles"),
         Triple("PREV_DOCK_SWITCH", "global", "dock_switch_status"),
+        Triple("PREV_SIDE_BUTTON", "global", "side_button"),
         Triple("PREV_GAME_BOOSTER", "secure", "pref_open_game_booster"),
         Triple("PREV_FREEFORM", "global", "enable_freeform_support"),
         Triple("PREV_RESIZABLE", "global", "force_resizable_activities"),
@@ -218,13 +221,18 @@ object ConsoleModeEngine {
         cmds += "cmd appops set --user 0 $safeSelf GET_USAGE_STATS allow >/dev/null 2>&1"
         cmds += "cmd appops set --user 0 $safeSelf SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1"
 
-        // 2. Enable safe Home Alias & assign Yonbox Console as Default Home Launcher
+        // 2. Enable safe Home Alias & make Yonbox Console the real temporary primary Home Launcher!
+        //    Wait briefly after pm enable + bypass role qualification briefly so HyperOS/OEM RoleManager
+        //    commits android.app.role.HOME cleanly without falling back to stock launcher on game exit.
         cmds += "pm enable --user 0 $homeAlias >/dev/null 2>&1"
-        cmds += "cmd role add-role-holder --user 0 android.app.role.HOME $safeSelf >/dev/null 2>&1"
+        cmds += "sleep 0.25"
+        cmds += "cmd role set-bypassing-role-qualification true >/dev/null 2>&1"
+        cmds += "cmd role add-role-holder --user 0 android.app.role.HOME $safeSelf 1 >/dev/null 2>&1 || cmd role add-role-holder --user 0 android.app.role.HOME $safeSelf >/dev/null 2>&1"
+        cmds += "cmd role set-bypassing-role-qualification false >/dev/null 2>&1"
         cmds += "cmd package set-home-activity --user 0 $homeAlias >/dev/null 2>&1"
 
-        // 3. Native StatusBarManager lockdown (blocks Notification Shade / Control Center / Recents / Peek)
-        // Intentionally keeps `home` enabled so pressing Home always returns cleanly to Yonbox Console!
+        // 3. Native StatusBarManager lockdown (blocks Notification Shade / Quick Settings / Recents / Peek)
+        //    Intentionally keeps `home` enabled so pressing Home returns to Yonbox Console cleanly!
         cmds += "cmd statusbar collapse >/dev/null 2>&1"
         if (options.lockStatusBarShade) {
             cmds += "cmd statusbar send-disable-flag statusbar-expansion quick-settings recents notification-peek search >/dev/null 2>&1"
@@ -246,13 +254,17 @@ object ConsoleModeEngine {
         cmds += "settings put global force_resizable_activities 1 >/dev/null 2>&1"
         cmds += "settings put global enable_non_resizable_multi_window 1 >/dev/null 2>&1"
 
-        // Suppress OEM floating dock/sidebar on Xiaomi/HyperOS (replaced by Yonbox Sidekick)
+        // 5. Completely suppress HyperOS built-in floating sidebar & Game Turbo sidebar so ONLY Yonbox Sidekick runs!
         if (caps.oem == OemVendor.XIAOMI) {
             cmds += "settings put global dock_switch_status 0 >/dev/null 2>&1"
+            cmds += "settings put global side_button 0 >/dev/null 2>&1"
             cmds += "settings put secure pref_open_game_booster 0 >/dev/null 2>&1"
+            cmds += "cmd appops set --user 0 com.miui.securitycenter SYSTEM_ALERT_WINDOW ignore >/dev/null 2>&1"
+            cmds += "cmd appops set --user 0 com.miui.securityadd SYSTEM_ALERT_WINDOW ignore >/dev/null 2>&1"
+            cmds += "am force-stop com.miui.securityadd >/dev/null 2>&1"
         }
 
-        // 5. 4-Layer Notification Lockdown (Strict DND + Heads-Up Off + Bubbles Off)
+        // 6. 4-Layer Notification Lockdown (Strict DND + Heads-Up Off + Bubbles Off)
         if (options.focusDnd) {
             val dndLevel = if (options.totalSilenceDnd) "none" else "alarms"
             cmds += "cmd notification set_dnd $dndLevel >/dev/null 2>&1"
@@ -260,7 +272,7 @@ object ConsoleModeEngine {
             cmds += "settings put secure notification_bubbles 0 >/dev/null 2>&1"
         }
 
-        // 6. Smart Total Isolation: Freeze (pm suspend) + Restrict + Force-Stop all non-allowed apps
+        // 7. Smart Total Isolation: Freeze (pm suspend) + Restrict + Force-Stop all non-allowed apps
         val validRestricted = restrictedTargets.filter(CommandBuilder::isValidPackageName).distinct()
         if (validRestricted.isNotEmpty()) {
             if (options.freezeOtherApps) {
@@ -275,7 +287,7 @@ object ConsoleModeEngine {
         cmds += "am kill-all >/dev/null 2>&1"
         cmds += "pm trim-caches 512M >/dev/null 2>&1"
 
-        // 7. Network Focus: Data Saver + UID whitelist strictly for Yonbox & Console apps + suppress Wi-Fi/BLE scan spikes
+        // 8. Network Focus: Data Saver + UID whitelist strictly for Yonbox & Console apps + suppress Wi-Fi/BLE scan spikes
         if (options.focusNetwork) {
             val validNet = (allowedNetPackages + listOf(safeSelf))
                 .filter(CommandBuilder::isValidPackageName)
@@ -311,9 +323,9 @@ object ConsoleModeEngine {
         val origPkg = snapshot.originalHomePackage
         val origCmp = snapshot.originalHomeComponent
         if (CommandBuilder.isValidPackageName(origPkg)) {
-            cmds += "cmd role add-role-holder --user 0 android.app.role.HOME $origPkg >/dev/null 2>&1"
+            cmds += "cmd role add-role-holder --user 0 android.app.role.HOME $origPkg 1 >/dev/null 2>&1 || cmd role add-role-holder --user 0 android.app.role.HOME $origPkg >/dev/null 2>&1"
         }
-        cmds += "cmd role remove-role-holder --user 0 android.app.role.HOME $safeSelf >/dev/null 2>&1"
+        cmds += "cmd role remove-role-holder --user 0 android.app.role.HOME $safeSelf 1 >/dev/null 2>&1 || cmd role remove-role-holder --user 0 android.app.role.HOME $safeSelf >/dev/null 2>&1"
         if (isValidComponentName(origCmp)) {
             cmds += "cmd package set-home-activity --user 0 $origCmp >/dev/null 2>&1"
         } else if (CommandBuilder.isValidPackageName(origPkg)) {
@@ -340,7 +352,11 @@ object ConsoleModeEngine {
         cmds += "cmd netpolicy set restrict-background ${snapshot.originalRestrictBg} >/dev/null 2>&1"
         cmds += "cmd wifi set-scan-always-available enabled >/dev/null 2>&1"
 
-        // 5. Restore Notifications, DND, Sidebar, Freeform & backed-up system settings
+        // 5. Restore HyperOS sidebar/Game Turbo appops + Notifications, DND, Freeform & backed-up settings
+        if (caps.oem == OemVendor.XIAOMI) {
+            cmds += "cmd appops set --user 0 com.miui.securitycenter SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1"
+            cmds += "cmd appops set --user 0 com.miui.securityadd SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1"
+        }
         cmds += "cmd notification set_dnd off >/dev/null 2>&1"
         cmds += CommandBuilder.buildRestoreSessionNormal(caps)
         val bak = snapshot.settingsBackup
@@ -368,7 +384,9 @@ object ConsoleModeEngine {
             "set +e",
             "cmd statusbar send-disable-flag none >/dev/null 2>&1",
             "cmd notification set_dnd off >/dev/null 2>&1",
-            "settings put global heads_up_notifications_enabled 1 >/dev/null 2>&1"
+            "settings put global heads_up_notifications_enabled 1 >/dev/null 2>&1",
+            "cmd appops set --user 0 com.miui.securitycenter SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1",
+            "cmd appops set --user 0 com.miui.securityadd SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1"
         )
         if (valid.isNotEmpty()) {
             valid.chunked(40).forEach { chunk ->
@@ -393,7 +411,17 @@ object ConsoleModeEngine {
         """.trimIndent()
     }
 
-    fun buildLaunchFloatingWindowCommand(packageName: String): String {
+    /**
+     * Launches an excepted app in a comfortable, phone-proportioned Freeform Floating Window
+     * (`--windowingMode 5` + explicit `am task resizeable` & `am task resize` to prevent tiny squished boxes!).
+     */
+    fun buildLaunchFloatingWindowCommand(
+        packageName: String,
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int
+    ): String {
         val pkg = CommandBuilder.requireValidPackage(packageName)
         return """
             set +e
@@ -403,7 +431,35 @@ object ConsoleModeEngine {
             else
               monkey -p $pkg -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
             fi
-            echo FLOATING_LAUNCH_OK:$pkg
+            sleep 0.25
+            TID=${'$'}(dumpsys activity activities 2>/dev/null | grep -E "Task\{.*$pkg" | head -n1 | sed -n 's/.*#\([0-9][0-9]*\).*/\1/p')
+            if [ -n "${'$'}TID" ]; then
+              am task resizeable "${'$'}TID" 2 >/dev/null 2>&1
+              am task resize "${'$'}TID" $left $top $right $bottom >/dev/null 2>&1
+            fi
+            echo FLOATING_LAUNCH_OK:$pkg:${'$'}TID
+        """.trimIndent()
+    }
+
+    fun buildIsPackageRunningCommand(packageName: String): String {
+        val pkg = CommandBuilder.requireValidPackage(packageName)
+        return "pidof $pkg >/dev/null 2>&1 && echo RUNNING || echo STOPPED"
+    }
+
+    fun buildForceStopGameCommand(packageName: String): String {
+        val pkg = CommandBuilder.requireValidPackage(packageName)
+        return "set +e\nam force-stop --user 0 $pkg >/dev/null 2>&1\necho GAME_STOPPED:$pkg"
+    }
+
+    fun buildCaptureScreenshotCommand(fileName: String): String {
+        val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val dest = "/sdcard/DCIM/Screenshots/$safeName"
+        return """
+            set +e
+            mkdir -p /sdcard/DCIM/Screenshots >/dev/null 2>&1
+            screencap -p "$dest" >/dev/null 2>&1
+            am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$dest" >/dev/null 2>&1
+            [ -s "$dest" ] && echo SHOT_OK:$dest || echo SHOT_FAIL
         """.trimIndent()
     }
 
@@ -421,6 +477,15 @@ object ConsoleModeEngine {
     fun buildSetBrightnessCommand(brightness0To255: Int): String {
         val clamped = brightness0To255.coerceIn(10, 255)
         return "set +e\nsettings put system screen_brightness_mode 0 >/dev/null 2>&1\nsettings put system screen_brightness $clamped >/dev/null 2>&1\necho BRIGHTNESS_$clamped"
+    }
+
+    fun buildSetDndToggleCommand(enable: Boolean, totalSilence: Boolean = false): String {
+        return if (enable) {
+            val lvl = if (totalSilence) "none" else "alarms"
+            "set +e\ncmd notification set_dnd $lvl >/dev/null 2>&1\nsettings put global heads_up_notifications_enabled 0 >/dev/null 2>&1\necho DND_ON"
+        } else {
+            "set +e\ncmd notification set_dnd off >/dev/null 2>&1\nsettings put global heads_up_notifications_enabled 1 >/dev/null 2>&1\necho DND_OFF"
+        }
     }
 
     fun buildCollapseOverlaysAndFocusCommand(targetPackage: String): String {

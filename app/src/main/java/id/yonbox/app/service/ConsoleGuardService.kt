@@ -226,7 +226,17 @@ class ConsoleGuardService : Service() {
         val targetPkg = snapshot.activeGamePackage
             ?.takeIf { it.isNotBlank() && it != packageName && it !in STOCK_LAUNCHER_PACKAGES }
 
-        if (targetPkg != null) {
+        // Smart routing:
+        // - If stock Android launcher appeared (user pressed Home OR quit a game from inside the game!),
+        //   ALWAYS return straight to Yonbox Console (`GameConsoleActivity`) — never Android Home, and
+        //   never force-relaunch a game the user just quit!
+        // - If Recents/Overview or an unauthorized app opened while a game is still alive, snap back to that game.
+        if (isStockLauncher) {
+            app.hybridExecutor.exec(
+                "cmd statusbar collapse >/dev/null 2>&1; am start -n $packageName/id.yonbox.app.ui.console.GameConsoleActivity --activity-reorder-to-front >/dev/null 2>&1"
+            )
+            openConsoleUi()
+        } else if (targetPkg != null && app.controller.isPackageRunning(targetPkg)) {
             app.hybridExecutor.exec(ConsoleModeEngine.buildCollapseOverlaysAndFocusCommand(targetPkg))
             app.controller.launchPackage(targetPkg)
         } else {

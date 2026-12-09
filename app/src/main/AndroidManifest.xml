@@ -93,7 +93,7 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Monitors temporarily unsuspended apps during Ultra Battery Saver mode and automatically re-freezes them after 5 minutes." />
         </service>
-        <!-- PS5-Style Landscape Yonbox Console Launcher -->
+        <!-- Dedicated Landscape Yonbox Console Launcher -->
         <activity
             android:name=".ui.console.GameConsoleActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"

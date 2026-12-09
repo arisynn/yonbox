@@ -27,11 +27,10 @@
 
 - **100% OS-Native & Account-Safe:** Uses only documented Android shell & binder APIs (`am compat`, `cmd game`, `cmd package compile`, `cmd netpolicy`, `cmd role`, `IPackageManager.setPackagesSuspendedAsUser`, `settings`, `cmd notification`, `cmd power`, `am force-stop`). Never modifies game files, OBBs, APKs, or game process memory.
 - **Per-App Tuning (`Permainan`):** Per-game **Render Scale (`30%–100%`)** and **FPS Lock (`30 / 45 / 60 / 90 / 120 FPS`)** with automatic device & game FPS capability checks — strictly isolated from global display/thermal settings.
-- **Yonbox Console (`Beta` Channel):** Turns your phone into a dedicated **PS5-style Landscape Game Launcher**:
-  - Locks **Home** to Yonbox Console via native `android.app.role.HOME` + `.ConsoleHomeAlias` and intercepts **Recents/Overview** via lightweight screen-aware `UsageEvents` guard.
-  - Isolates background apps, cleans RAM/cache, suppresses Wi-Fi/BLE scan spikes, and prioritizes network traffic via `cmd netpolicy` UID allowlisting.
-  - 3-Tier Hero Wallpaper Engine (Gallery picker -> Play Store `=w1280` local cache -> APK icon radial spotlight fallback).
-  - Completely reversible exit restoration + `BOOT_COMPLETED` failsafe.
+- **Yonbox Console (`Beta` Channel):** Turns your phone into a dedicated **Landscape Game Console Launcher**:
+  - Assigns Yonbox Console as temporary primary Home launcher (`android.app.role.HOME`) and disables Notification Shade / Quick Settings / Recents natively via `cmd statusbar send-disable-flag`.
+  - Freezes non-game apps (`pm suspend`), suppresses OEM sidebars, prioritizes network traffic (`cmd netpolicy`), and replaces Control Center with **Yonbox Sidekick** (live telemetry, Adem/Booster/Hz switcher, Wi-Fi/BT/Brightness/Volume, Screenshot, and properly proportioned Floating Windows exclusively for excepted apps).
+  - Resumes background games seamlessly without relogin, plus completely reversible exit restoration & `BOOT_COMPLETED` failsafe.
 - **System Session & Hemat Baterai Ultra (`Sistem`):** Live temperature/ping/headroom deck, `Adem / Booster` display Hz lock, `Focus DND`, `0.5x` animation speed, and manual **Hemat Baterai Ultra** with native `"Buka 5 Menit"` auto re-freeze dialog.
 - **Dual Privileged Connection (`Koneksi`):** Choose **Koneksi Langsung** (built-in Wireless ADB with Shizuku-style inline notification pairing) or **Shizuku** — no PC cable needed.
 
@@ -76,7 +75,7 @@ app/src/main/java/id/yonbox/app/
 ├── service/       # Foreground guards (ConsoleGuard, UltraBatteryWatcher, Pairing, Session)
 ├── shell/         # HybridCommandExecutor, ShizukuExecutor, Standalone WirelessAdbExecutor
 ├── update/        # GitHub Release checker & in-app APK updater
-└── ui/            # Jetpack Compose screens, Branding Kit v2 SVGs, PS5 GameConsoleActivity
+└── ui/            # Jetpack Compose screens, Branding Kit v2 SVGs, Yonbox GameConsoleActivity
 branding/          # Official Yonbox SVG assets & Branding Kit v2 tokens
 ```
 

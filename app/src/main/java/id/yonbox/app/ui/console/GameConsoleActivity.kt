@@ -5,7 +5,6 @@ import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
-import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -13,9 +12,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
@@ -84,7 +81,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,8 +91,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import id.yonbox.app.YonboxApp
 import id.yonbox.app.data.AppProfile
-import id.yonbox.app.data.ArtworkSource
-import id.yonbox.app.data.ConsoleArtworkState
 import id.yonbox.app.data.ConsolePalette
 import id.yonbox.app.data.DeviceTelemetry
 import id.yonbox.app.data.DownscalePreset
@@ -105,7 +99,6 @@ import id.yonbox.app.data.InstalledAppInfo
 import id.yonbox.app.data.SmartProfileMode
 import id.yonbox.app.data.ThemeMode
 import id.yonbox.app.domain.ConsoleModeOptions
-import id.yonbox.app.domain.ConsoleModeSnapshot
 import id.yonbox.app.domain.SmartModeEngine
 import id.yonbox.app.service.ConsoleGuardService
 import id.yonbox.app.ui.components.YonboxIcons
@@ -128,16 +121,17 @@ class GameConsoleActivity : ComponentActivity() {
     private val app: YonboxApp
         get() = application as YonboxApp
 
+    private val resumeTick = mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableImmersiveConsoleWindow()
 
-        // Lock Android Back button inside Console Mode so accidental presses don't exit
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 Toast.makeText(
                     this@GameConsoleActivity,
-                    "Home & Back dikunci. Tekan Keluar Konsol di kanan atas untuk keluar.",
+                    "Tekan Keluar di kanan atas untuk kembali ke sistem normal.",
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -150,9 +144,8 @@ class GameConsoleActivity : ComponentActivity() {
                 YonboxConsoleScreen(
                     app = app,
                     autoBootOnLaunch = autoBoot,
-                    onExitFinished = {
-                        finish()
-                    }
+                    resumeTrigger = resumeTick.intValue,
+                    onExitFinished = { finish() }
                 )
             }
         }
@@ -163,6 +156,7 @@ class GameConsoleActivity : ComponentActivity() {
         enableImmersiveConsoleWindow()
         ConsoleGuardService.isPickingWallpaper = false
         app.controller.markConsoleShelfForeground()
+        resumeTick.intValue++
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -191,6 +185,7 @@ class GameConsoleActivity : ComponentActivity() {
 private fun YonboxConsoleScreen(
     app: YonboxApp,
     autoBootOnLaunch: Boolean,
+    resumeTrigger: Int,
     onExitFinished: () -> Unit
 ) {
     val context = LocalContext.current
@@ -199,6 +194,7 @@ private fun YonboxConsoleScreen(
     val consoleSnapshot by app.repository.consoleSnapshot.collectAsState()
     val savedOptions by app.repository.consoleOptions.collectAsState()
     val profiles by app.repository.profiles.collectAsState()
+    val runningGames by app.controller.runningConsoleGames.collectAsState()
 
     val options = if (consoleSnapshot.active) consoleSnapshot.options else savedOptions
 
@@ -222,7 +218,6 @@ private fun YonboxConsoleScreen(
 
     var allInstalledApps by remember { mutableStateOf<List<InstalledAppInfo>>(emptyList()) }
     var selectedPkg by remember { mutableStateOf<String?>(null) }
-    var artworkRefreshNonce by remember { mutableIntStateOf(0) }
     var bannerMessage by remember { mutableStateOf<String?>(null) }
     var isActionBusy by remember { mutableStateOf(false) }
 
@@ -230,18 +225,16 @@ private fun YonboxConsoleScreen(
     var showProfileDialogFor by remember { mutableStateOf<InstalledAppInfo?>(null) }
     var showExitConfirmDialog by remember { mutableStateOf(false) }
 
-    // Live telemetry (battery, temp, clock, ping)
     var clockText by remember { mutableStateOf(formatClockNow()) }
     var batteryTempC by remember { mutableStateOf(0f) }
     var batteryLevel by remember { mutableIntStateOf(0) }
     var pingMs by remember { mutableStateOf<Int?>(null) }
 
-    // Auto-close GameConsoleActivity cleanly if exited from notification button while open
     var wasActiveOnce by remember { mutableStateOf(consoleSnapshot.active) }
     LaunchedEffect(consoleSnapshot.active) {
         if (consoleSnapshot.active) {
             wasActiveOnce = true
-        } else if (wasActiveOnce && !isActionBusy) {
+        } else if (wasActiveOnce && !isActionBusy && !showBootSplash) {
             onExitFinished()
         }
     }
@@ -267,7 +260,6 @@ private fun YonboxConsoleScreen(
         }
     }
 
-    // Auto-dismiss HUD toast banner
     LaunchedEffect(bannerMessage) {
         if (bannerMessage != null) {
             delay(2_800L)
@@ -275,17 +267,25 @@ private fun YonboxConsoleScreen(
         }
     }
 
-    val shelfApps = remember(allInstalledApps, options.extraConsoleShelfPackages, profiles) {
+    val shelfApps = remember(allInstalledApps, options.extraConsoleShelfPackages, profiles, runningGames) {
         val profileOrder = profiles.mapIndexed { idx, p -> p.packageName to idx }.toMap()
         allInstalledApps
             .filter { it.isGame || it.packageName in options.extraConsoleShelfPackages }
             .sortedWith(
                 compareBy<InstalledAppInfo>(
+                    { it.packageName !in runningGames },
                     { !it.isGame },
                     { profileOrder[it.packageName] ?: Int.MAX_VALUE },
                     { it.label.lowercase() }
                 )
             )
+    }
+
+    // Refresh which games are still alive in RAM every time user returns to Yonbox Console
+    LaunchedEffect(resumeTrigger, shelfApps.size, consoleSnapshot.active) {
+        if (consoleSnapshot.active && shelfApps.isNotEmpty()) {
+            app.controller.refreshRunningConsoleGames(shelfApps.map { it.packageName })
+        }
     }
 
     LaunchedEffect(shelfApps) {
@@ -295,6 +295,7 @@ private fun YonboxConsoleScreen(
     }
 
     val selectedApp = shelfApps.firstOrNull { it.packageName == selectedPkg }
+    val isSelectedRunning = selectedApp != null && selectedApp.packageName in runningGames
     val selectedProfile = remember(selectedApp, profiles) {
         selectedApp?.let { appInfo ->
             profiles.firstOrNull { it.packageName == appInfo.packageName }
@@ -302,51 +303,16 @@ private fun YonboxConsoleScreen(
         }
     }
 
-    val artworkState by produceState<ConsoleArtworkState?>(
-        initialValue = null,
-        selectedPkg,
-        artworkRefreshNonce
+    // Instant offline icon-accent palette (clean Yonbox minimalist stage — no external promo banners)
+    val palette by produceState(
+        initialValue = ConsolePalette(0xFF080F32.toInt(), 0xFF0554F7.toInt()),
+        selectedPkg
     ) {
         val pkg = selectedPkg
-        if (pkg == null) {
-            value = null
+        value = if (pkg != null) {
+            app.consoleArtworkRepository.getPalette(pkg)
         } else {
-            // Instant local tier 1 / cached tier 2 / icon palette first, then background Play Store fetch
-            val quick = app.consoleArtworkRepository.loadArtwork(pkg, allowRemoteFetch = false)
-            value = quick
-            if (quick.wallpaper == null) {
-                value = app.consoleArtworkRepository.loadArtwork(pkg, allowRemoteFetch = true)
-            }
-        }
-    }
-
-    // Quietly prefetch neighbors for zero-stutter ribbon swiping
-    LaunchedEffect(selectedPkg, shelfApps) {
-        val idx = shelfApps.indexOfFirst { it.packageName == selectedPkg }
-        if (idx >= 0) {
-            listOf(idx - 1, idx + 1, idx + 2)
-                .filter { it in shelfApps.indices }
-                .forEach { neighborIdx ->
-                    val npkg = shelfApps[neighborIdx].packageName
-                    app.consoleArtworkRepository.loadArtwork(npkg, allowRemoteFetch = true)
-                }
-        }
-    }
-
-    val galleryPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        ConsoleGuardService.isPickingWallpaper = false
-        val pkg = selectedPkg ?: return@rememberLauncherForActivityResult
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val saved = app.consoleArtworkRepository.saveCustomWallpaper(pkg, uri)
-            if (saved) {
-                artworkRefreshNonce++
-                bannerMessage = "Wallpaper kustom disimpan!"
-            } else {
-                bannerMessage = "Gagal memuat gambar dari galeri."
-            }
+            ConsolePalette(0xFF080F32.toInt(), 0xFF0554F7.toInt())
         }
     }
 
@@ -364,10 +330,10 @@ private fun YonboxConsoleScreen(
             .fillMaxSize()
             .background(YonboxColors.BrandNavy)
     ) {
-        // === 1. FULL-BLEED PS5 HERO BACKDROP ===
-        PS5HeroBackdrop(
+        // === 1. MINIMALIST YONBOX CONSOLE STUDIO BACKDROP ===
+        YonboxConsoleBackdrop(
             selectedPackage = selectedPkg,
-            artworkState = artworkState
+            palette = palette
         )
 
         // === 2. MAIN LANDSCAPE CONSOLE STAGE ===
@@ -375,9 +341,8 @@ private fun YonboxConsoleScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .displayCutoutPadding()
-                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .padding(horizontal = 22.dp, vertical = 12.dp)
         ) {
-            // Top HUD Bar
             ConsoleTopHudBar(
                 consoleActive = consoleSnapshot.active,
                 options = options,
@@ -400,9 +365,9 @@ private fun YonboxConsoleScreen(
                 onRequestExit = { showExitConfirmDialog = true }
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // PS5 Horizontal Game & App Ribbon
+            // Horizontal Console Game & App Ribbon
             if (shelfApps.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -437,10 +402,10 @@ private fun YonboxConsoleScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     items(shelfApps, key = { it.packageName }) { item ->
-                        val isSelected = item.packageName == selectedPkg
-                        PS5RibbonTile(
+                        ConsoleRibbonTile(
                             appInfo = item,
-                            isSelected = isSelected,
+                            isSelected = item.packageName == selectedPkg,
+                            isRunning = item.packageName in runningGames,
                             onClick = { selectedPkg = item.packageName }
                         )
                     }
@@ -461,11 +426,11 @@ private fun YonboxConsoleScreen(
                                     YonboxIcons.Plus,
                                     contentDescription = null,
                                     tint = Color.White.copy(alpha = 0.9f),
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "App Rak",
+                                    text = "Tambah",
                                     color = Color.White.copy(alpha = 0.78f),
                                     style = MaterialTheme.typography.labelSmall
                                 )
@@ -477,22 +442,23 @@ private fun YonboxConsoleScreen(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            // Lower-Left Hero Info + Action Bar
+            // Lower-Left Hero Info + Smart Launch / Resume Bar
             if (selectedApp != null && selectedProfile != null) {
-                PS5HeroFooter(
+                ConsoleHeroFooter(
                     appInfo = selectedApp,
                     profile = selectedProfile,
-                    artworkSource = artworkState?.source ?: ArtworkSource.ICON_AMBIENT_FALLBACK,
+                    isRunning = isSelectedRunning,
                     options = options,
                     isBusy = isActionBusy,
-                    onPlay = {
+                    onPlayOrResume = {
                         if (!isActionBusy) {
                             isActionBusy = true
                             scope.launch {
                                 val res = app.controller.launchGameFromConsole(
                                     packageName = selectedApp.packageName,
                                     telemetry = currentTelemetry,
-                                    reportedGameFps = null
+                                    reportedGameFps = null,
+                                    forceRestart = false
                                 )
                                 if (!res.success) bannerMessage = res.message
                                 isActionBusy = false
@@ -500,33 +466,32 @@ private fun YonboxConsoleScreen(
                         }
                     },
                     onOpenProfile = { showProfileDialogFor = selectedApp },
-                    onPickWallpaper = {
-                        ConsoleGuardService.isPickingWallpaper = true
-                        galleryPickerLauncher.launch("image/*")
-                    },
-                    onClearCustomWallpaper = {
-                        scope.launch {
-                            app.consoleArtworkRepository.clearCustomWallpaper(selectedApp.packageName)
-                            artworkRefreshNonce++
-                            bannerMessage = "Wallpaper kustom dihapus, kembali ke Play Store / tema."
+                    onCloseRunningGame = {
+                        if (!isActionBusy) {
+                            isActionBusy = true
+                            scope.launch {
+                                val res = app.controller.closeGameFromConsole(selectedApp.packageName)
+                                bannerMessage = res.message
+                                isActionBusy = false
+                            }
                         }
                     }
                 )
             }
         }
 
-        // === 3. INLINE FLOATING HUD STATUS BANNER ===
+        // === 3. INLINE FLOATING STATUS BANNER ===
         AnimatedVisibility(
             visible = bannerMessage != null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 64.dp)
+                .padding(top = 62.dp)
         ) {
             Surface(
                 shape = RoundedCornerShape(99.dp),
-                color = Color(0xFF0E1742).copy(alpha = 0.92f),
+                color = Color(0xFF0E1742).copy(alpha = 0.94f),
                 border = BorderStroke(1.dp, YonboxColors.BrandBlueBright.copy(alpha = 0.55f))
             ) {
                 Text(
@@ -549,7 +514,7 @@ private fun YonboxConsoleScreen(
         }
     }
 
-    // === 4. CONSOLE EXCEPTIONS DIALOG (Shelf + Keep Running Background + Live Thaw for Sidekick) ===
+    // === 4. CONSOLE EXCEPTIONS DIALOG (Shelf + Background + Sidekick Floating Window) ===
     if (showExceptionsDialog) {
         ConsoleExceptionsDialog(
             allApps = allInstalledApps,
@@ -567,7 +532,7 @@ private fun YonboxConsoleScreen(
         )
     }
 
-    // === 5. PER-GAME PROFILE SHEET IN DARK CONSOLE STYLE ===
+    // === 5. PER-GAME PROFILE DIALOG ===
     val editApp = showProfileDialogFor
     if (editApp != null) {
         val currentProf = profiles.firstOrNull { it.packageName == editApp.packageName }
@@ -609,7 +574,7 @@ private fun YonboxConsoleScreen(
             title = { Text("Keluar dari Yonbox Console?") },
             text = {
                 Text(
-                    "Launcher Home HP, tombol Recents, kebijakan jaringan, background apps, dan animasi sistem akan dipulihkan kembali ke normal."
+                    "Launcher Home HP, panel notifikasi, aplikasi yang dibekukan, jaringan, dan pengaturan layar akan dipulihkan kembali ke normal."
                 )
             },
             confirmButton = {
@@ -643,102 +608,96 @@ private fun YonboxConsoleScreen(
 }
 
 @Composable
-private fun PS5HeroBackdrop(
+private fun YonboxConsoleBackdrop(
     selectedPackage: String?,
-    artworkState: ConsoleArtworkState?
+    palette: ConsolePalette
 ) {
     val context = LocalContext.current
-    val palette = artworkState?.palette ?: ConsolePalette(0xFF080F32.toInt(), 0xFF0554F7.toInt())
     val primaryColor = Color(palette.primaryColor)
     val accentColor = Color(palette.accentColor)
 
     Crossfade(
-        targetState = artworkState,
-        animationSpec = tween(durationMillis = 480),
-        label = "ps5_backdrop"
-    ) { state ->
+        targetState = selectedPackage to palette,
+        animationSpec = tween(durationMillis = 420),
+        label = "yonbox_console_backdrop"
+    ) { (pkg, _) ->
         Box(modifier = Modifier.fillMaxSize()) {
-            val bmp = state?.wallpaper
-            if (bmp != null) {
-                Image(
-                    bitmap = bmp.asImageBitmap(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                // Tier 3 PS5 Ambient Radial Spotlight + Translucent High-Res Icon Watermark
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(
-                                    accentColor.copy(alpha = 0.42f),
-                                    primaryColor.copy(alpha = 0.85f),
-                                    YonboxColors.BrandNavy
-                                ),
-                                center = Offset(x = 1250f, y = 240f),
-                                radius = 1200f
-                            )
+            // Minimalist Deep Navy studio stage with soft adaptive icon-accent radial glow
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                accentColor.copy(alpha = 0.34f),
+                                primaryColor.copy(alpha = 0.72f),
+                                YonboxColors.BrandNavy
+                            ),
+                            center = Offset(x = 1350f, y = 260f),
+                            radius = 1250f
                         )
-                )
-                if (selectedPackage != null) {
-                    val watermarkBmp by produceState<ImageBitmap?>(initialValue = null, selectedPackage) {
-                        value = withContext(Dispatchers.IO) {
-                            runCatching {
-                                val drawable = context.packageManager.getApplicationIcon(selectedPackage)
-                                val bmpOut = if (drawable is BitmapDrawable && drawable.bitmap != null) {
-                                    drawable.bitmap
-                                } else {
-                                    val w = drawable.intrinsicWidth.coerceIn(128, 256)
-                                    val h = drawable.intrinsicHeight.coerceIn(128, 256)
-                                    Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
-                                        val c = Canvas(it)
-                                        drawable.setBounds(0, 0, c.width, c.height)
-                                        drawable.draw(c)
-                                    }
+                    )
+            )
+            // Subtle BrandBlue lower-left anchor glow
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                YonboxColors.BrandBlue.copy(alpha = 0.18f),
+                                Color.Transparent
+                            ),
+                            center = Offset(x = 240f, y = 920f),
+                            radius = 760f
+                        )
+                    )
+            )
+
+            // Crisp translucent icon emblem anchored on the right (clean minimalist look)
+            if (pkg != null) {
+                val watermarkBmp by produceState<ImageBitmap?>(initialValue = null, pkg) {
+                    value = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val drawable = context.packageManager.getApplicationIcon(pkg)
+                            val bmpOut = if (drawable is BitmapDrawable && drawable.bitmap != null) {
+                                drawable.bitmap
+                            } else {
+                                val w = drawable.intrinsicWidth.coerceIn(128, 256)
+                                val h = drawable.intrinsicHeight.coerceIn(128, 256)
+                                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
+                                    val c = Canvas(it)
+                                    drawable.setBounds(0, 0, c.width, c.height)
+                                    drawable.draw(c)
                                 }
-                                bmpOut.asImageBitmap()
-                            }.getOrNull()
-                        }
+                            }
+                            bmpOut.asImageBitmap()
+                        }.getOrNull()
                     }
-                    if (watermarkBmp != null) {
-                        Image(
-                            bitmap = watermarkBmp!!,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(end = 72.dp, top = 24.dp)
-                                .size(250.dp)
-                                .alpha(0.16f)
-                                .clip(RoundedCornerShape(48.dp))
-                        )
-                    }
+                }
+                if (watermarkBmp != null) {
+                    Image(
+                        bitmap = watermarkBmp!!,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 68.dp, top = 36.dp)
+                            .size(210.dp)
+                            .alpha(0.16f)
+                            .clip(RoundedCornerShape(46.dp))
+                    )
                 }
             }
 
-            // Dual cinematic dark vignette overlays for legible white PS5 typography
+            // Soft vignette for crisp white typography readability
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.horizontalGradient(
-                            0.0f to YonboxColors.BrandNavy.copy(alpha = 0.94f),
-                            0.46f to YonboxColors.BrandNavy.copy(alpha = 0.58f),
-                            1.0f to YonboxColors.BrandNavy.copy(alpha = 0.16f)
-                        )
-                    )
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to YonboxColors.BrandNavy.copy(alpha = 0.72f),
-                            0.25f to Color.Transparent,
-                            0.62f to YonboxColors.BrandNavy.copy(alpha = 0.45f),
-                            1.0f to YonboxColors.BrandNavy.copy(alpha = 0.94f)
+                            0.0f to YonboxColors.BrandNavy.copy(alpha = 0.88f),
+                            0.55f to YonboxColors.BrandNavy.copy(alpha = 0.35f),
+                            1.0f to YonboxColors.BrandNavy.copy(alpha = 0.22f)
                         )
                     )
             )
@@ -764,7 +723,6 @@ private fun ConsoleTopHudBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        // Left: Brand + Compact Lock Badge (never crowds the right Exit pill)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)
@@ -801,7 +759,7 @@ private fun ConsoleTopHudBar(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Isolasi Penuh",
+                            text = "Isolasi Aktif",
                             color = Color(0xFFA7F3D0),
                             style = MaterialTheme.typography.labelSmall
                         )
@@ -810,14 +768,13 @@ private fun ConsoleTopHudBar(
             }
         }
 
-        // Right: Tools + Telemetry + Exit Pill (guaranteed unclipped)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (isBusy) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(16.dp),
                     strokeWidth = 2.dp,
                     color = YonboxColors.BrandBlueBright
                 )
@@ -839,9 +796,9 @@ private fun ConsoleTopHudBar(
                 color = Color.White.copy(alpha = 0.10f)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     Text(
                         text = "${options.targetHz}Hz",
@@ -886,16 +843,16 @@ private fun ConsoleTopHudBar(
                 border = BorderStroke(1.dp, YonboxColors.Coral.copy(alpha = 0.65f))
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         YonboxIcons.Restore,
                         contentDescription = null,
                         tint = Color(0xFFFCA5A5),
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(13.dp)
                     )
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "Keluar",
                         color = Color(0xFFFEE2E2),
@@ -921,16 +878,16 @@ private fun HudPillButton(
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = Color.White,
-                modifier = Modifier.size(14.dp)
+                modifier = Modifier.size(13.dp)
             )
-            Spacer(modifier = Modifier.width(5.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = label,
                 color = Color.White,
@@ -941,15 +898,16 @@ private fun HudPillButton(
 }
 
 @Composable
-private fun PS5RibbonTile(
+private fun ConsoleRibbonTile(
     appInfo: InstalledAppInfo,
     isSelected: Boolean,
+    isRunning: Boolean,
     onClick: () -> Unit
 ) {
     val tileSize by animateDpAsState(
-        targetValue = if (isSelected) 102.dp else 78.dp,
-        animationSpec = tween(durationMillis = 220),
-        label = "ps5_tile_size"
+        targetValue = if (isSelected) 100.dp else 78.dp,
+        animationSpec = tween(durationMillis = 200),
+        label = "console_tile_size"
     )
 
     Column(
@@ -961,12 +919,17 @@ private fun PS5RibbonTile(
                 .size(tileSize)
                 .clip(RoundedCornerShape(22.dp))
                 .background(
-                    if (isSelected) Color.White.copy(alpha = 0.16f)
+                    if (isSelected) YonboxColors.BrandBlue.copy(alpha = 0.22f)
                     else Color.White.copy(alpha = 0.06f)
                 )
                 .border(
                     width = if (isSelected) 2.2.dp else 1.dp,
-                    color = if (isSelected) Color.White else Color.White.copy(alpha = 0.16f),
+                    color = when {
+                        isSelected && isRunning -> YonboxColors.Emerald
+                        isSelected -> YonboxColors.BrandBlueBright
+                        isRunning -> YonboxColors.Emerald.copy(alpha = 0.55f)
+                        else -> Color.White.copy(alpha = 0.15f)
+                    },
                     shape = RoundedCornerShape(22.dp)
                 )
                 .padding(if (isSelected) 8.dp else 6.dp),
@@ -974,8 +937,18 @@ private fun PS5RibbonTile(
         ) {
             AppIconBitmap(
                 packageName = appInfo.packageName,
-                size = if (isSelected) 76.dp else 58.dp
+                size = if (isSelected) 74.dp else 56.dp
             )
+            if (isRunning) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(YonboxColors.Emerald)
+                        .border(1.5.dp, YonboxColors.BrandNavy, CircleShape)
+                )
+            }
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
@@ -984,34 +957,28 @@ private fun PS5RibbonTile(
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(106.dp)
+            modifier = Modifier.width(104.dp)
         )
     }
 }
 
 @Composable
-private fun PS5HeroFooter(
+private fun ConsoleHeroFooter(
     appInfo: InstalledAppInfo,
     profile: AppProfile,
-    artworkSource: ArtworkSource,
+    isRunning: Boolean,
     options: ConsoleModeOptions,
     isBusy: Boolean,
-    onPlay: () -> Unit,
+    onPlayOrResume: () -> Unit,
     onOpenProfile: () -> Unit,
-    onPickWallpaper: () -> Unit,
-    onClearCustomWallpaper: () -> Unit
+    onCloseRunningGame: () -> Unit
 ) {
-    val artTag = when (artworkSource) {
-        ArtworkSource.CUSTOM_GALLERY -> "Wallpaper Kustom"
-        ArtworkSource.PLAY_STORE_CACHE -> "Play Store HD"
-        ArtworkSource.ICON_AMBIENT_FALLBACK -> "Tema Ikon"
-    }
-    val fpsTag = if (profile.fpsTarget != FpsTarget.DEFAULT) profile.fpsTarget.label else "${options.targetHz}Hz Konsol"
+    val fpsTag = if (profile.fpsTarget != FpsTarget.DEFAULT) profile.fpsTarget.label else "${options.targetHz}Hz"
     val modeTag = "${profile.smartMode.label} · ${profile.downscale.shortLabel}"
 
     Column(
         modifier = Modifier
-            .fillMaxWidth(0.68f)
+            .fillMaxWidth(0.72f)
             .padding(bottom = 4.dp)
     ) {
         Row(
@@ -1022,13 +989,15 @@ private fun PS5HeroFooter(
                 text = if (appInfo.isGame) "GAME" else "APP PILIHAN",
                 bg = YonboxColors.BrandBlue.copy(alpha = 0.85f)
             )
-            HeroBadge(
-                text = artTag,
-                bg = Color.White.copy(alpha = 0.14f)
-            )
+            if (isRunning) {
+                HeroBadge(
+                    text = "● SEDANG BERJALAN",
+                    bg = YonboxColors.Emerald.copy(alpha = 0.30f)
+                )
+            }
             HeroBadge(
                 text = fpsTag,
-                bg = YonboxColors.Emerald.copy(alpha = 0.24f)
+                bg = Color.White.copy(alpha = 0.14f)
             )
             HeroBadge(
                 text = modeTag,
@@ -1054,14 +1023,13 @@ private fun PS5HeroFooter(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Primary PlayStation-style Launch Button
             Button(
-                onClick = onPlay,
+                onClick = onPlayOrResume,
                 enabled = !isBusy,
                 shape = RoundedCornerShape(99.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White,
-                    contentColor = YonboxColors.BrandNavy
+                    containerColor = if (isRunning) YonboxColors.Emerald else Color.White,
+                    contentColor = if (isRunning) Color.White else YonboxColors.BrandNavy
                 ),
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
                 modifier = Modifier.height(48.dp)
@@ -1069,13 +1037,12 @@ private fun PS5HeroFooter(
                 Icon(YonboxIcons.Play, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "MAINKAN",
+                    text = if (isRunning) "LANJUTKAN" else "MAINKAN",
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.6.sp
                 )
             }
 
-            // Secondary Profile Config Pill
             OutlinedButton(
                 onClick = onOpenProfile,
                 shape = RoundedCornerShape(99.dp),
@@ -1091,25 +1058,21 @@ private fun PS5HeroFooter(
                 Text("Atur Profil")
             }
 
-            // Tertiary Custom Wallpaper Picker
-            OutlinedButton(
-                onClick = onPickWallpaper,
-                shape = RoundedCornerShape(99.dp),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = Color.White.copy(alpha = 0.10f),
-                    contentColor = Color.White
-                ),
-                modifier = Modifier.height(48.dp)
-            ) {
-                Icon(YonboxIcons.Image, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Wallpaper")
-            }
-
-            if (artworkSource == ArtworkSource.CUSTOM_GALLERY) {
-                TextButton(onClick = onClearCustomWallpaper) {
-                    Text("Reset WP", color = Color(0xFFFCA5A5))
+            if (isRunning) {
+                OutlinedButton(
+                    onClick = onCloseRunningGame,
+                    enabled = !isBusy,
+                    shape = RoundedCornerShape(99.dp),
+                    border = BorderStroke(1.dp, YonboxColors.Coral.copy(alpha = 0.55f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = YonboxColors.Coral.copy(alpha = 0.14f),
+                        contentColor = Color(0xFFFECACA)
+                    ),
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Icon(YonboxIcons.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Tutup Game")
                 }
             }
         }
@@ -1174,7 +1137,7 @@ private fun ConsoleExceptionsDialog(
                     Tab(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
-                        text = { Text("Tampil di Rak (${shelfSet.size})") }
+                        text = { Text("Rak & Sidekick (${shelfSet.size})") }
                     )
                     Tab(
                         selected = selectedTab == 1,
@@ -1194,9 +1157,9 @@ private fun ConsoleExceptionsDialog(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = if (selectedTab == 0) {
-                        "Default rak hanya berisi Game. Centang app tambahan jika ingin muncul di rak PS5."
+                        "Default rak hanya berisi Game. App yang dicentang tampil di Rak Konsol & Jendela Melayang Sidekick."
                     } else {
-                        "App yang dicentang tidak akan di-force-stop dan jaringan tetap diizinkan (misal Discord / Musik)."
+                        "App yang dicentang tidak dibekukan dan jaringannya tetap diizinkan (misal Discord / Musik)."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFF98A7D1)

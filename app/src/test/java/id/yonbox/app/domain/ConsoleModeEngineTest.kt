@@ -121,6 +121,10 @@ class ConsoleModeEngineTest {
         assertTrue(cmd.contains("settings put secure notification_bubbles 0"))
         assertTrue(cmd.contains("settings put global enable_freeform_support 1"))
         assertTrue(cmd.contains("settings put global dock_switch_status 0"))
+        assertTrue(cmd.contains("settings put global side_button 0"))
+        assertTrue(cmd.contains("cmd appops set --user 0 com.miui.securitycenter SYSTEM_ALERT_WINDOW ignore"))
+        assertTrue(cmd.contains("cmd appops set --user 0 com.miui.securityadd SYSTEM_ALERT_WINDOW ignore"))
+        assertTrue(cmd.contains("cmd role set-bypassing-role-qualification true"))
         assertTrue(cmd.contains("SuspendAppHelper suspend_console com.instagram.android com.android.chrome"))
         assertTrue(cmd.contains("pm suspend --user 0 com.instagram.android com.android.chrome"))
         assertTrue(cmd.contains("CONSOLE_ENTER_OK"))
@@ -167,10 +171,22 @@ class ConsoleModeEngineTest {
     }
 
     @Test
-    fun `sidekick floating window wifi bluetooth exception and thaw helpers produce valid commands`() {
-        val floatCmd = ConsoleModeEngine.buildLaunchFloatingWindowCommand("com.discord")
+    fun `sidekick floating window wifi bluetooth screenshot exception and thaw helpers produce valid commands`() {
+        val floatCmd = ConsoleModeEngine.buildLaunchFloatingWindowCommand("com.discord", 1100, 75, 1620, 1003)
         assertTrue(floatCmd.contains("am start --windowingMode 5"))
-        assertTrue(floatCmd.contains("com.discord"))
+        assertTrue(floatCmd.contains("am task resizeable"))
+        assertTrue(floatCmd.contains("am task resize"))
+        assertTrue(floatCmd.contains("1100 75 1620 1003"))
+
+        val shotCmd = ConsoleModeEngine.buildCaptureScreenshotCommand("Yonbox_Console_test.png")
+        assertTrue(shotCmd.contains("screencap -p"))
+        assertTrue(shotCmd.contains("Yonbox_Console_test.png"))
+
+        val runCmd = ConsoleModeEngine.buildIsPackageRunningCommand("com.supercell.clashofclans")
+        assertTrue(runCmd.contains("pidof com.supercell.clashofclans"))
+
+        val stopCmd = ConsoleModeEngine.buildForceStopGameCommand("com.supercell.clashofclans")
+        assertTrue(stopCmd.contains("am force-stop --user 0 com.supercell.clashofclans"))
 
         val wifiCmd = ConsoleModeEngine.buildToggleWifiCommand(true)
         assertTrue(wifiCmd.contains("cmd wifi set-wifi-enabled enabled"))

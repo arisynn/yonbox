@@ -421,7 +421,7 @@ private fun YonboxConsoleEntryCard(
                     else YonboxColors.BrandBlue.copy(alpha = 0.30f)
                 ) {
                     Text(
-                        text = if (consoleActive) "AKTIF · ${targetHz}Hz" else "PS5 BETA",
+                        text = if (consoleActive) "AKTIF · ${targetHz}Hz" else "BETA",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (consoleActive) YonboxColors.Emerald else YonboxColors.BrandBlueBright,
                         fontWeight = FontWeight.SemiBold,
@@ -432,11 +432,11 @@ private fun YonboxConsoleEntryCard(
 
             Text(
                 text = if (consoleActive) {
-                    "Mode Konsol aktif — Home & Recents terkunci ke Yonbox Console. GPU, CPU & jaringan difokuskan ke game."
+                    "Mode Konsol aktif — Home & navigasi terkunci ke Yonbox Console. GPU, CPU & jaringan difokuskan penuh."
                 } else if (isConnected) {
-                    "Launcher Konsol landscape gaya PS5. Mengunci Home & Recents, mengisolasi app latar, dan fokus FPS penuh."
+                    "Mode konsol layar penuh khusus game. Mengisolasi app lain, memblokir notifikasi, dan dilengkapi Yonbox Sidekick."
                 } else {
-                    "Butuh Koneksi Langsung (ADB) atau Shizuku untuk mengunci Home/Recents dan mengisolasi GPU/jaringan."
+                    "Butuh Koneksi Langsung (ADB) atau Shizuku untuk mengaktifkan isolasi penuh Yonbox Console."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = YonboxColors.NeutralWhite.copy(alpha = 0.78f)
@@ -690,7 +690,7 @@ private fun ConsoleSetupSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Pengecualian & App Rak Non-Game", style = MaterialTheme.typography.labelLarge)
                     Text(
-                        "${keepBg.size} tetap aktif di latar · ${extraShelf.size} tampil di rak PS5",
+                        "${keepBg.size} tetap aktif di latar · ${extraShelf.size} tampil di Rak Konsol",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

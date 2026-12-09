@@ -17,9 +17,15 @@ import id.yonbox.app.service.UltraBatteryWatcherService
 import id.yonbox.app.shell.ExecResult
 import id.yonbox.app.shell.HybridCommandExecutor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -34,6 +40,8 @@ class ToolboxController(
     private val repository: ProfileRepository,
     val capabilities: DeviceCapabilities
 ) {
+    private val _runningConsoleGames = MutableStateFlow<Set<String>>(emptySet())
+    val runningConsoleGames: StateFlow<Set<String>> = _runningConsoleGames.asStateFlow()
 
     /**
      * Strictly PER-APP ONLY!
@@ -454,7 +462,25 @@ class ToolboxController(
     }
 
     suspend fun launchFloatingExceptionApp(packageName: String): ActionOutcome {
-        val res = executor.exec(ConsoleModeEngine.buildLaunchFloatingWindowCommand(packageName))
+        val dm = appContext.resources.displayMetrics
+        val w = maxOf(dm.widthPixels, dm.heightPixels).coerceAtLeast(1280)
+        val h = minOf(dm.widthPixels, dm.heightPixels).coerceAtLeast(720)
+        val winH = (h * 0.86f).toInt()
+        val winW = (winH * 0.56f).toInt().coerceIn((w * 0.30f).toInt(), (w * 0.44f).toInt())
+        val left = (w - winW - (w * 0.05f).toInt()).coerceAtLeast(20)
+        val top = ((h - winH) / 2).coerceAtLeast(20)
+        val right = left + winW
+        val bottom = top + winH
+
+        val res = executor.exec(
+            ConsoleModeEngine.buildLaunchFloatingWindowCommand(
+                packageName = packageName,
+                left = left,
+                top = top,
+                right = right,
+                bottom = bottom
+            )
+        )
         return if (res.isSuccess) {
             ActionOutcome(true, "Membuka $packageName dalam jendela melayang.")
         } else {
@@ -478,6 +504,81 @@ class ToolboxController(
         return res.toOutcome("Kecerahan diperbarui.")
     }
 
+    suspend fun toggleConsoleDnd(enable: Boolean): ActionOutcome {
+        val current = repository.consoleSnapshot.value
+        val res = executor.exec(
+            ConsoleModeEngine.buildSetDndToggleCommand(
+                enable = enable,
+                totalSilence = current.options.totalSilenceDnd
+            )
+        )
+        if (res.isSuccess && current.active) {
+            val nextOpts = current.options.copy(focusDnd = enable)
+            repository.saveConsoleOptions(nextOpts)
+            repository.saveConsoleSnapshot(current.copy(options = nextOpts))
+        }
+        return res.toOutcome(if (enable) "Blokir notifikasi aktif." else "Blokir notifikasi dijeda sementara.")
+    }
+
+    suspend fun setConsolePerfMode(wildBoost: Boolean, targetHz: Int): ActionOutcome {
+        val cmd = if (wildBoost) {
+            CommandBuilder.buildSessionWildBoost(targetHz, capabilities)
+        } else {
+            CommandBuilder.buildSessionCoolLockHz(targetHz, capabilities)
+        }
+        val res = executor.exec(cmd)
+        if (res.isSuccess) {
+            val current = repository.consoleSnapshot.value
+            val nextOpts = current.options.copy(wildBoost = wildBoost, targetHz = targetHz)
+            repository.saveConsoleOptions(nextOpts)
+            if (current.active) {
+                repository.saveConsoleSnapshot(current.copy(options = nextOpts))
+                ConsoleGuardService.refreshNotification(appContext)
+            }
+        }
+        val modeLabel = if (wildBoost) "Booster" else "Adem"
+        return res.toOutcome("Mode $modeLabel ${targetHz}Hz aktif.")
+    }
+
+    suspend fun captureConsoleScreenshot(): ActionOutcome {
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val name = "Yonbox_Console_$stamp.png"
+        val res = executor.exec(ConsoleModeEngine.buildCaptureScreenshotCommand(name))
+        return if (res.isSuccess && res.output.contains("SHOT_OK")) {
+            ActionOutcome(true, "Screenshot tersimpan di DCIM/Screenshots/$name")
+        } else {
+            ActionOutcome(false, "Gagal mengambil screenshot.")
+        }
+    }
+
+    suspend fun isPackageRunning(packageName: String): Boolean {
+        if (!CommandBuilder.isValidPackageName(packageName)) return false
+        val res = executor.exec(ConsoleModeEngine.buildIsPackageRunningCommand(packageName))
+        return res.isSuccess && res.output.contains("RUNNING")
+    }
+
+    suspend fun refreshRunningConsoleGames(candidatePackages: List<String>) {
+        if (candidatePackages.isEmpty()) {
+            _runningConsoleGames.value = emptySet()
+            return
+        }
+        val res = executor.exec("ps -A -o NAME 2>/dev/null | sed 's/:.*//' | sort -u")
+        if (!res.isSuccess) return
+        val runningSet = res.output.lineSequence().map { it.trim() }.toHashSet()
+        _runningConsoleGames.value = candidatePackages.filter { it in runningSet }.toSet()
+    }
+
+    suspend fun closeGameFromConsole(packageName: String): ActionOutcome {
+        val res = executor.exec(ConsoleModeEngine.buildForceStopGameCommand(packageName))
+        _runningConsoleGames.value = _runningConsoleGames.value - packageName
+        val current = repository.consoleSnapshot.value
+        if (current.active && current.activeGamePackage == packageName) {
+            repository.saveConsoleSnapshot(current.copy(activeGamePackage = null))
+            ConsoleGuardService.refreshNotification(appContext)
+        }
+        return res.toOutcome("Game ditutup bersih.")
+    }
+
     suspend fun thawPendingConsoleApps(): ActionOutcome {
         val snap = repository.consoleSnapshot.value
         val targets = (snap.frozenPackages + snap.restrictedPackages).distinct()
@@ -489,10 +590,17 @@ class ToolboxController(
         return ActionOutcome(true, "${targets.size} aplikasi berhasil dicairkan kembali normal.")
     }
 
+    /**
+     * Smart Launch / Resume from Yonbox Console:
+     * - If the game is ALREADY running in memory (`pidof` active) and `forceRestart == false`,
+     *   resumes the existing task directly (`REORDER_TO_FRONT`) with ZERO `am force-stop` / relogin!
+     * - Applies per-app profile only on cold launch or explicit `forceRestart`.
+     */
     suspend fun launchGameFromConsole(
         packageName: String,
         telemetry: DeviceTelemetry,
-        reportedGameFps: Int? = null
+        reportedGameFps: Int? = null,
+        forceRestart: Boolean = false
     ): ActionOutcome {
         val current = repository.consoleSnapshot.value
         if (current.active) {
@@ -500,17 +608,39 @@ class ToolboxController(
             ConsoleGuardService.refreshNotification(appContext)
         }
 
-        val savedProfile = repository.profiles.value.firstOrNull { it.packageName == packageName }
-        if (savedProfile != null) {
-            applyProfile(savedProfile, telemetry, reportedGameFps, launchAfter = false)
+        val alreadyRunning = !forceRestart && isPackageRunning(packageName)
+        if (!alreadyRunning) {
+            val savedProfile = repository.profiles.value.firstOrNull { it.packageName == packageName }
+            if (savedProfile != null) {
+                applyProfile(savedProfile, telemetry, reportedGameFps, launchAfter = false)
+            }
         }
 
-        val launched = launchPackage(packageName)
+        val launched = resumeOrLaunchPackage(packageName)
+        if (launched) {
+            _runningConsoleGames.value = _runningConsoleGames.value + packageName
+        }
         return if (launched) {
-            ActionOutcome(true, "Meluncurkan $packageName di mode Yonbox Console.")
+            ActionOutcome(
+                true,
+                if (alreadyRunning) "Melanjutkan sesi game tanpa relogin." else "Membuka game di Yonbox Console."
+            )
         } else {
             ActionOutcome(false, "Gagal membuka $packageName.")
         }
+    }
+
+    private fun resumeOrLaunchPackage(packageName: String): Boolean {
+        val launchIntent = appContext.packageManager.getLaunchIntentForPackage(packageName) ?: return false
+        launchIntent.addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+        )
+        return runCatching {
+            appContext.startActivity(launchIntent)
+            true
+        }.getOrDefault(false)
     }
 
     fun markConsoleShelfForeground() {
