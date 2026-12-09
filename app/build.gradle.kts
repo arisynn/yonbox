@@ -20,10 +20,29 @@ android {
 
         buildConfigField("String", "GITHUB_OWNER", "\"arisynn\"")
         buildConfigField("String", "GITHUB_REPO", "\"yonbox\"")
-        buildConfigField("boolean", "IS_BETA", "true")
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+    }
+
+    flavorDimensions += "channel"
+    productFlavors {
+        create("official") {
+            dimension = "channel"
+            applicationId = "id.yonbox.app"
+            versionCode = 100
+            versionName = "0.1.0"
+            resValue("string", "app_name", "Yonbox")
+            buildConfigField("boolean", "IS_BETA", "false")
+        }
+        create("beta") {
+            dimension = "channel"
+            applicationId = "id.yonbox.app.beta"
+            versionCode = 110
+            versionName = "0.2.0-beta.1"
+            resValue("string", "app_name", "Yonbox Beta")
+            buildConfigField("boolean", "IS_BETA", "true")
         }
     }
 

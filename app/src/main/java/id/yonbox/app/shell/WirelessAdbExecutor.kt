@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
+import id.yonbox.app.BuildConfig
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,7 +41,7 @@ private class YonboxAdbConnectionManager(
 
     override fun getPrivateKey(): PrivateKey = keyManager.privateKey
     override fun getCertificate(): Certificate = keyManager.certificate
-    override fun getDeviceName(): String = "Yonbox"
+    override fun getDeviceName(): String = if (BuildConfig.IS_BETA) "Yonbox Beta" else "Yonbox"
 }
 
 class WirelessAdbExecutor(private val appContext: Context) : CommandExecutor {

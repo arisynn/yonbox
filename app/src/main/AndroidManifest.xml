@@ -63,9 +63,9 @@
             android:name=".service.SessionActionReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="id.yonbox.app.ACTION_COOL_120" />
-                <action android:name="id.yonbox.app.ACTION_CLEAN_BG" />
-                <action android:name="id.yonbox.app.ACTION_RESTORE_NORMAL" />
+                <action android:name="${applicationId}.ACTION_COOL_120" />
+                <action android:name="${applicationId}.ACTION_CLEAN_BG" />
+                <action android:name="${applicationId}.ACTION_RESTORE_NORMAL" />
             </intent-filter>
         </receiver>
 
@@ -79,7 +79,7 @@
             android:name=".service.PairingReplyReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="id.yonbox.app.ACTION_PAIRING_SUBMIT" />
+                <action android:name="${applicationId}.ACTION_PAIRING_SUBMIT" />
             </intent-filter>
         </receiver>
 

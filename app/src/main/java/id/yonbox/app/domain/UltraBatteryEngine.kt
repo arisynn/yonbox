@@ -1,5 +1,6 @@
 package id.yonbox.app.domain
 
+import id.yonbox.app.BuildConfig
 import id.yonbox.app.data.DeviceCapabilities
 import id.yonbox.app.data.OemVendor
 import kotlinx.serialization.Serializable
@@ -42,6 +43,7 @@ object UltraBatteryEngine {
      */
     val CORE_SAFETY_PACKAGES = setOf(
         "id.yonbox.app",
+        "id.yonbox.app.beta",
         "moe.shizuku.privileged.api",
         "com.google.android.inputmethod.latin",
         "com.preff.kb.xm",
@@ -202,12 +204,16 @@ object UltraBatteryEngine {
      * Suspends packages using `SuspendAppHelper` (custom native OS dialog with "Buka 5 Menit" button),
      * falling back cleanly to standard `pm suspend` on older Android versions.
      */
-    fun buildFreezePackagesCommand(targets: List<String>): String {
+    fun buildFreezePackagesCommand(
+        targets: List<String>,
+        hostPackageId: String = BuildConfig.APPLICATION_ID
+    ): String {
+        val safeHost = CommandBuilder.requireValidPackage(hostPackageId)
         val validTargets = targets.filter(CommandBuilder::isValidPackageName).distinct()
         val cmds = mutableListOf("set +e")
 
         if (validTargets.isNotEmpty()) {
-            cmds += "YONBOX_APK=$(pm path id.yonbox.app 2>/dev/null | head -n1 | sed 's/^package://')"
+            cmds += "YONBOX_APK=$(pm path $safeHost 2>/dev/null | head -n1 | sed 's/^package://')"
             validTargets.chunked(40).forEach { chunk ->
                 val joined = chunk.joinToString(" ")
                 cmds += "if [ -n \"\$YONBOX_APK\" ]; then export CLASSPATH=\"\$YONBOX_APK\"; app_process /system/bin id.yonbox.app.shell.SuspendAppHelper suspend $joined >/dev/null 2>&1 || pm suspend --user 0 $joined >/dev/null 2>&1; else pm suspend --user 0 $joined >/dev/null 2>&1; fi"
@@ -224,11 +230,15 @@ object UltraBatteryEngine {
      * Re-freezes a single app (e.g. when its 5-minute temporary unlock timer finishes)
      * keeping the custom "Buka 5 Menit" OS dialog attached.
      */
-    fun buildRefreezeSinglePackageCommand(packageName: String): String {
+    fun buildRefreezeSinglePackageCommand(
+        packageName: String,
+        hostPackageId: String = BuildConfig.APPLICATION_ID
+    ): String {
+        val safeHost = CommandBuilder.requireValidPackage(hostPackageId)
         val pkg = CommandBuilder.requireValidPackage(packageName)
         return """
             set +e
-            YONBOX_APK=${'$'}(pm path id.yonbox.app 2>/dev/null | head -n1 | sed 's/^package://')
+            YONBOX_APK=${'$'}(pm path $safeHost 2>/dev/null | head -n1 | sed 's/^package://')
             if [ -n "${'$'}YONBOX_APK" ]; then
               export CLASSPATH="${'$'}YONBOX_APK"
               app_process /system/bin id.yonbox.app.shell.SuspendAppHelper suspend $pkg >/dev/null 2>&1 || pm suspend --user 0 $pkg >/dev/null 2>&1

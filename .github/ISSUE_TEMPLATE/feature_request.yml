@@ -1,0 +1,12 @@
+name: Feature Request
+description: Usulkan fitur baru atau peningkatan untuk Yonbox
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Ide Fitur
+      placeholder: Jelaskan fitur yang Anda harapkan dan manfaatnya saat gaming atau hemat baterai...
+    validations:
+      required: true

@@ -49,13 +49,19 @@ class UltraBatteryEngineTest {
     @Test
     fun freezeAndRefreezeCommandsInvokeSuspendAppHelperWithPmFallback() {
         val freezeCmd = UltraBatteryEngine.buildFreezePackagesCommand(
-            listOf("com.shopee.id", "com.facebook.katana")
+            targets = listOf("com.shopee.id", "com.facebook.katana"),
+            hostPackageId = "id.yonbox.app.beta"
         )
+        assertTrue(freezeCmd.contains("pm path id.yonbox.app.beta"))
         assertTrue(freezeCmd.contains("id.yonbox.app.shell.SuspendAppHelper suspend com.shopee.id com.facebook.katana"))
         assertTrue(freezeCmd.contains("pm suspend --user 0 com.shopee.id com.facebook.katana"))
         assertTrue(freezeCmd.contains("RUN_ANY_IN_BACKGROUND ignore"))
 
-        val refreezeCmd = UltraBatteryEngine.buildRefreezeSinglePackageCommand("com.shopee.id")
+        val refreezeCmd = UltraBatteryEngine.buildRefreezeSinglePackageCommand(
+            packageName = "com.shopee.id",
+            hostPackageId = "id.yonbox.app.beta"
+        )
+        assertTrue(refreezeCmd.contains("pm path id.yonbox.app.beta"))
         assertTrue(refreezeCmd.contains("SuspendAppHelper suspend com.shopee.id"))
         assertTrue(refreezeCmd.contains("pm suspend --user 0 com.shopee.id"))
         assertTrue(refreezeCmd.contains("REFROZEN:com.shopee.id"))

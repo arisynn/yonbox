@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
+import id.yonbox.app.BuildConfig
 import id.yonbox.app.MainActivity
 import id.yonbox.app.R
 import id.yonbox.app.YonboxApp
@@ -102,8 +103,8 @@ class PairingNotificationService : Service() {
         const val CHANNEL_ID = "yonbox_pairing_channel"
         const val NOTIF_ID = 9055
         const val KEY_PAIRING_CODE = "yonbox_pairing_code"
-        const val ACTION_SUBMIT_CODE = "id.yonbox.app.ACTION_PAIRING_SUBMIT"
-        const val ACTION_STOP = "id.yonbox.app.ACTION_PAIRING_STOP"
+        const val ACTION_SUBMIT_CODE = "${BuildConfig.APPLICATION_ID}.ACTION_PAIRING_SUBMIT"
+        const val ACTION_STOP = "${BuildConfig.APPLICATION_ID}.ACTION_PAIRING_STOP"
         const val EXTRA_HOST = "pair_host"
         const val EXTRA_PORT = "pair_port"
 

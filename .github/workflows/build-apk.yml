@@ -57,25 +57,27 @@ jobs:
             echo "No KEYSTORE_BASE64 configured; release APK will use debug signing."
           fi
 
-      - name: Run unit tests and assemble APKs
+      - name: Run unit tests and assemble Official & Beta APKs
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle --no-daemon --stacktrace testDebugUnitTest assembleDebug assembleRelease
+        run: gradle --no-daemon --stacktrace testOfficialDebugUnitTest testBetaDebugUnitTest assembleOfficialRelease assembleBetaRelease assembleBetaDebug
 
       - name: Collect APKs and SHA-256 checksums
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p dist
-          DEBUG_APK=$(find app/build/outputs/apk/debug -maxdepth 2 -name '*.apk' | head -n 1)
-          RELEASE_APK=$(find app/build/outputs/apk/release -maxdepth 2 -name '*.apk' | head -n 1)
-          cp "${DEBUG_APK}" dist/Yonbox-debug.apk
-          cp "${RELEASE_APK}" dist/Yonbox-release.apk
+          OFFICIAL_REL=$(find app/build/outputs/apk/official/release -maxdepth 2 -name '*.apk' | head -n 1)
+          BETA_REL=$(find app/build/outputs/apk/beta/release -maxdepth 2 -name '*.apk' | head -n 1)
+          BETA_DBG=$(find app/build/outputs/apk/beta/debug -maxdepth 2 -name '*.apk' | head -n 1)
+          cp "${OFFICIAL_REL}" dist/Yonbox-Official-release.apk
+          cp "${BETA_REL}" dist/Yonbox-Beta-release.apk
+          cp "${BETA_DBG}" dist/Yonbox-Beta-debug.apk
           (
             cd dist
-            sha256sum Yonbox-debug.apk Yonbox-release.apk > sha256sums.txt
+            sha256sum Yonbox-Official-release.apk Yonbox-Beta-release.apk Yonbox-Beta-debug.apk > sha256sums.txt
             cat sha256sums.txt
             ls -lh
           )
@@ -94,11 +96,13 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           PRERELEASE_FLAG=""
+          TARGET_APK="dist/Yonbox-Official-release.apk"
           if echo "$TAG" | grep -qiE '(alpha|beta|rc)'; then
             PRERELEASE_FLAG="--prerelease"
+            TARGET_APK="dist/Yonbox-Beta-release.apk"
           fi
           gh release create "$TAG" \
-            dist/Yonbox-release.apk \
+            "$TARGET_APK" \
             dist/sha256sums.txt \
             --title "Yonbox $TAG" \
             --generate-notes \

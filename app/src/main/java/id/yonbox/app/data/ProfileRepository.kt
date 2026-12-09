@@ -258,6 +258,7 @@ class ProfileRepository(private val appContext: Context) {
 
         val PROTECTED_PACKAGES = setOf(
             "id.yonbox.app",
+            "id.yonbox.app.beta",
             "moe.shizuku.privileged.api",
             "com.google.android.inputmethod.latin"
         )

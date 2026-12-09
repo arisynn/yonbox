@@ -351,11 +351,11 @@ class ToolboxController(
                 bakRes.output.ifBlank { "ADB / Shizuku belum aktif. Hubungkan terlebih dahulu sebelum masuk Console Mode." }
             )
         }
-        val parsed = ConsoleModeEngine.parseBackupOutput(bakRes.output)
+        val parsed = ConsoleModeEngine.parseBackupOutput(bakRes.output, appContext.packageName)
 
         val apps = repository.loadLaunchableApps()
         val gamePkgs = apps.filter { it.isGame }.map { it.packageName }.toSet()
-        val allowedPackages = (gamePkgs + options.keepBackgroundPackages + options.extraConsoleShelfPackages + "id.yonbox.app")
+        val allowedPackages = (gamePkgs + options.keepBackgroundPackages + options.extraConsoleShelfPackages + appContext.packageName)
 
         val listRes = executor.exec(UltraBatteryEngine.buildListThirdPartyPackagesCommand())
         val restrictedTargets = if (listRes.isSuccess) {
@@ -384,7 +384,8 @@ class ToolboxController(
                 options = options,
                 caps = capabilities,
                 restrictedTargets = restrictedTargets,
-                allowedNetPackages = allowedNetPackages
+                allowedNetPackages = allowedNetPackages,
+                appPackageId = appContext.packageName
             )
         )
         if (!enterRes.isSuccess) {
@@ -441,11 +442,17 @@ class ToolboxController(
         val snapshot = repository.consoleSnapshot.value
         ConsoleGuardService.stop(appContext)
 
-        val res = executor.exec(ConsoleModeEngine.buildExitConsoleCommand(snapshot, capabilities))
+        val res = executor.exec(
+            ConsoleModeEngine.buildExitConsoleCommand(
+                snapshot = snapshot,
+                caps = capabilities,
+                appPackageId = appContext.packageName
+            )
+        )
 
-        // Extra local failsafe to ensure .ConsoleHomeAlias is disabled even if shell was interrupted
+        // Extra local failsafe to ensure ConsoleHomeAlias is disabled even if shell was interrupted
         runCatching {
-            val alias = ComponentName(appContext.packageName, "${appContext.packageName}.ConsoleHomeAlias")
+            val alias = ComponentName(appContext.packageName, ConsoleModeEngine.CONSOLE_HOME_CLASS)
             appContext.packageManager.setComponentEnabledSetting(
                 alias,
                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED,

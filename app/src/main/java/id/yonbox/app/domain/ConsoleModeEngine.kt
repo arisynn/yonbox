@@ -1,5 +1,6 @@
 package id.yonbox.app.domain
 
+import id.yonbox.app.BuildConfig
 import id.yonbox.app.data.DeviceCapabilities
 import id.yonbox.app.data.OemVendor
 import kotlinx.serialization.Serializable
@@ -38,13 +39,23 @@ data class ConsoleModeSnapshot(
  */
 object ConsoleModeEngine {
 
-    const val CONSOLE_HOME_ALIAS = "id.yonbox.app/.ConsoleHomeAlias"
+    const val OFFICIAL_PACKAGE = "id.yonbox.app"
+    const val BETA_PACKAGE = "id.yonbox.app.beta"
+    const val CONSOLE_HOME_CLASS = "id.yonbox.app.ConsoleHomeAlias"
+
+    fun consoleHomeAlias(appPackageId: String = BuildConfig.APPLICATION_ID): String =
+        "$appPackageId/$CONSOLE_HOME_CLASS"
+
+    val CONSOLE_HOME_ALIAS: String
+        get() = consoleHomeAlias()
 
     /**
-     * Bare system/connectivity safety packages that must NEVER be force-stopped or restricted in Console Mode.
+     * Bare system/connectivity safety packages that must NEVER be force-stopped or restricted in Console Mode
+     * (protects both Official and Beta side-by-side installs).
      */
     val CONSOLE_SAFETY_PACKAGES = setOf(
-        "id.yonbox.app",
+        OFFICIAL_PACKAGE,
+        BETA_PACKAGE,
         "moe.shizuku.privileged.api",
         "com.google.android.inputmethod.latin",
         "com.preff.kb.xm",
@@ -87,11 +98,15 @@ object ConsoleModeEngine {
         val settingsBackup: Map<String, String>
     )
 
-    fun parseBackupOutput(output: String): ParsedBackup {
+    fun parseBackupOutput(
+        output: String,
+        appPackageId: String = BuildConfig.APPLICATION_ID
+    ): ParsedBackup {
         var homeRole = ""
         var homeCmp = ""
         var restrictBg = false
         val settings = LinkedHashMap<String, String>()
+        val ownPkgs = setOf(OFFICIAL_PACKAGE, BETA_PACKAGE, appPackageId)
 
         output.lineSequence().forEach { line ->
             val idx = line.indexOf('=')
@@ -99,10 +114,10 @@ object ConsoleModeEngine {
             val k = line.substring(0, idx).trim()
             val v = line.substring(idx + 1).trim()
             when {
-                k == "ORIG_HOME_ROLE" && CommandBuilder.isValidPackageName(v) && v != "id.yonbox.app" -> {
+                k == "ORIG_HOME_ROLE" && CommandBuilder.isValidPackageName(v) && v !in ownPkgs -> {
                     homeRole = v
                 }
-                k == "ORIG_HOME_CMP" && isValidComponentName(v) && !v.startsWith("id.yonbox.app/") -> {
+                k == "ORIG_HOME_CMP" && isValidComponentName(v) && ownPkgs.none { v.startsWith("$it/") } -> {
                     homeCmp = v
                 }
                 k == "ORIG_RESTRICT_BG" -> {
@@ -115,7 +130,7 @@ object ConsoleModeEngine {
         }
         if (homeRole.isBlank() && homeCmp.contains('/')) {
             val pkg = homeCmp.substringBefore('/')
-            if (CommandBuilder.isValidPackageName(pkg) && pkg != "id.yonbox.app") {
+            if (CommandBuilder.isValidPackageName(pkg) && pkg !in ownPkgs) {
                 homeRole = pkg
             }
         }
@@ -142,18 +157,21 @@ object ConsoleModeEngine {
         options: ConsoleModeOptions,
         caps: DeviceCapabilities,
         restrictedTargets: List<String>,
-        allowedNetPackages: List<String>
+        allowedNetPackages: List<String>,
+        appPackageId: String = BuildConfig.APPLICATION_ID
     ): String {
+        val safeSelf = CommandBuilder.requireValidPackage(appPackageId)
+        val homeAlias = consoleHomeAlias(safeSelf)
         val cmds = mutableListOf("set +e")
 
         // 1. Grant runtime special permissions silently via UID 2000 for Recents Guard + Console HUD
-        cmds += "cmd appops set --user 0 id.yonbox.app GET_USAGE_STATS allow >/dev/null 2>&1"
-        cmds += "cmd appops set --user 0 id.yonbox.app SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1"
+        cmds += "cmd appops set --user 0 $safeSelf GET_USAGE_STATS allow >/dev/null 2>&1"
+        cmds += "cmd appops set --user 0 $safeSelf SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1"
 
         // 2. Enable safe Home Alias & assign Yonbox Console as Default Home Launcher
-        cmds += "pm enable --user 0 $CONSOLE_HOME_ALIAS >/dev/null 2>&1"
-        cmds += "cmd role add-role-holder --user 0 android.app.role.HOME id.yonbox.app >/dev/null 2>&1"
-        cmds += "cmd package set-home-activity --user 0 $CONSOLE_HOME_ALIAS >/dev/null 2>&1"
+        cmds += "pm enable --user 0 $homeAlias >/dev/null 2>&1"
+        cmds += "cmd role add-role-holder --user 0 android.app.role.HOME $safeSelf >/dev/null 2>&1"
+        cmds += "cmd package set-home-activity --user 0 $homeAlias >/dev/null 2>&1"
 
         // 3. Apply display Hz + performance mode (Adem or Booster)
         val hzCmd = if (options.wildBoost) {
@@ -180,7 +198,7 @@ object ConsoleModeEngine {
 
         // 5. Network Focus: Data Saver + UID whitelist strictly for Yonbox & Console apps + suppress Wi-Fi/BLE scan spikes
         if (options.focusNetwork) {
-            val validNet = (allowedNetPackages + listOf("id.yonbox.app"))
+            val validNet = (allowedNetPackages + listOf(safeSelf))
                 .filter(CommandBuilder::isValidPackageName)
                 .distinct()
             cmds += "cmd netpolicy set restrict-background true >/dev/null 2>&1"
@@ -200,8 +218,11 @@ object ConsoleModeEngine {
 
     fun buildExitConsoleCommand(
         snapshot: ConsoleModeSnapshot,
-        caps: DeviceCapabilities
+        caps: DeviceCapabilities,
+        appPackageId: String = BuildConfig.APPLICATION_ID
     ): String {
+        val safeSelf = CommandBuilder.requireValidPackage(appPackageId)
+        val homeAlias = consoleHomeAlias(safeSelf)
         val cmds = mutableListOf("set +e")
 
         // 1. Restore original Home launcher BEFORE disabling .ConsoleHomeAlias so Home is never orphaned!
@@ -210,13 +231,13 @@ object ConsoleModeEngine {
         if (CommandBuilder.isValidPackageName(origPkg)) {
             cmds += "cmd role add-role-holder --user 0 android.app.role.HOME $origPkg >/dev/null 2>&1"
         }
-        cmds += "cmd role remove-role-holder --user 0 android.app.role.HOME id.yonbox.app >/dev/null 2>&1"
+        cmds += "cmd role remove-role-holder --user 0 android.app.role.HOME $safeSelf >/dev/null 2>&1"
         if (isValidComponentName(origCmp)) {
             cmds += "cmd package set-home-activity --user 0 $origCmp >/dev/null 2>&1"
         } else if (CommandBuilder.isValidPackageName(origPkg)) {
             cmds += "cmd package set-home-activity --user 0 $origPkg >/dev/null 2>&1"
         }
-        cmds += "pm disable --user 0 $CONSOLE_HOME_ALIAS >/dev/null 2>&1"
+        cmds += "pm disable --user 0 $homeAlias >/dev/null 2>&1"
 
         // 2. Restore background restrictions on all temporarily isolated packages
         val restricted = snapshot.restrictedPackages.filter(CommandBuilder::isValidPackageName)

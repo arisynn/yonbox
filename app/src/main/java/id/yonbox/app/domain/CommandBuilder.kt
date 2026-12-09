@@ -230,6 +230,7 @@ object CommandBuilder {
     ): String {
         val keepSet = buildSet {
             add("id.yonbox.app")
+            add("id.yonbox.app.beta")
             add("moe.shizuku.privileged.api")
             add("com.google.android.inputmethod.latin")
             whitelist.filter(::isValidPackageName).forEach { add(it) }

@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Build
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import id.yonbox.app.BuildConfig
 import id.yonbox.app.MainActivity
 import id.yonbox.app.R
 import id.yonbox.app.YonboxApp
@@ -21,9 +22,9 @@ object SessionNotificationHelper {
     private const val CHANNEL_ID = "yonbox_session_controls"
     private const val NOTIFICATION_ID = 9021
 
-    const val ACTION_COOL_120 = "id.yonbox.app.ACTION_COOL_120"
-    const val ACTION_CLEAN_BG = "id.yonbox.app.ACTION_CLEAN_BG"
-    const val ACTION_RESTORE_NORMAL = "id.yonbox.app.ACTION_RESTORE_NORMAL"
+    const val ACTION_COOL_120 = "${BuildConfig.APPLICATION_ID}.ACTION_COOL_120"
+    const val ACTION_CLEAN_BG = "${BuildConfig.APPLICATION_ID}.ACTION_CLEAN_BG"
+    const val ACTION_RESTORE_NORMAL = "${BuildConfig.APPLICATION_ID}.ACTION_RESTORE_NORMAL"
     const val EXTRA_TARGET_PKG = "target_pkg"
 
     fun showActiveSession(

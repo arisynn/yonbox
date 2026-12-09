@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import id.yonbox.app.BuildConfig
 import id.yonbox.app.R
 import id.yonbox.app.YonboxApp
 import id.yonbox.app.domain.ConsoleModeEngine
@@ -174,11 +175,11 @@ class ConsoleGuardService : Service() {
 
         val isRecentsClass = fgCls.contains("Recents", ignoreCase = true) ||
             fgCls.contains("Overview", ignoreCase = true)
-        val isStockLauncher = fgPkg != "id.yonbox.app" &&
+        val isStockLauncher = fgPkg != packageName &&
             (fgPkg == snapshot.originalHomePackage || fgPkg in STOCK_LAUNCHER_PACKAGES)
 
         val allowed = buildSet {
-            add("id.yonbox.app")
+            add(packageName)
             addAll(ConsoleModeEngine.CONSOLE_SAFETY_PACKAGES)
             addAll(SYSTEM_SAFE_PACKAGES)
             addAll(PICKER_SAFE_PACKAGES)
@@ -205,14 +206,14 @@ class ConsoleGuardService : Service() {
         lastEventTimestampHandled = now
 
         val targetPkg = snapshot.activeGamePackage
-            ?.takeIf { it.isNotBlank() && it != "id.yonbox.app" && it !in STOCK_LAUNCHER_PACKAGES }
+            ?.takeIf { it.isNotBlank() && it != packageName && it !in STOCK_LAUNCHER_PACKAGES }
 
         if (targetPkg != null) {
             app.hybridExecutor.exec(ConsoleModeEngine.buildCollapseOverlaysAndFocusCommand(targetPkg))
             app.controller.launchPackage(targetPkg)
         } else {
             app.hybridExecutor.exec(
-                "cmd statusbar collapse >/dev/null 2>&1; am start -n id.yonbox.app/.ui.console.GameConsoleActivity --activity-reorder-to-front >/dev/null 2>&1"
+                "cmd statusbar collapse >/dev/null 2>&1; am start -n $packageName/id.yonbox.app.ui.console.GameConsoleActivity --activity-reorder-to-front >/dev/null 2>&1"
             )
             openConsoleUi()
         }
@@ -327,9 +328,9 @@ class ConsoleGuardService : Service() {
         private const val SNAP_COOLDOWN_MS = 600L
         private const val GAME_CACHE_REFRESH_MS = 30_000L
 
-        private const val ACTION_START = "id.yonbox.app.CONSOLE_GUARD_START"
-        private const val ACTION_STOP = "id.yonbox.app.CONSOLE_GUARD_STOP"
-        private const val ACTION_EXIT_CONSOLE = "id.yonbox.app.CONSOLE_GUARD_EXIT"
+        private const val ACTION_START = "${BuildConfig.APPLICATION_ID}.CONSOLE_GUARD_START"
+        private const val ACTION_STOP = "${BuildConfig.APPLICATION_ID}.CONSOLE_GUARD_STOP"
+        private const val ACTION_EXIT_CONSOLE = "${BuildConfig.APPLICATION_ID}.CONSOLE_GUARD_EXIT"
 
         private val STOCK_LAUNCHER_PACKAGES = setOf(
             "com.mi.android.globallauncher",

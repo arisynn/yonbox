@@ -1,7 +1,6 @@
 package id.yonbox.app.domain
 
 import id.yonbox.app.data.DeviceCapabilities
-import id.yonbox.app.data.OemVendor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -24,7 +23,7 @@ class ConsoleModeEngineTest {
     @Test
     fun `isValidComponentName validates safe home component format and rejects shell injection`() {
         assertTrue(ConsoleModeEngine.isValidComponentName("com.mi.android.globallauncher/com.miui.home.launcher.Launcher"))
-        assertTrue(ConsoleModeEngine.isValidComponentName("id.yonbox.app/.ConsoleHomeAlias"))
+        assertTrue(ConsoleModeEngine.isValidComponentName("id.yonbox.app.beta/id.yonbox.app.ConsoleHomeAlias"))
         assertFalse(ConsoleModeEngine.isValidComponentName("com.foo; rm -rf /"))
         assertFalse(ConsoleModeEngine.isValidComponentName("invalid"))
         assertFalse(ConsoleModeEngine.isValidComponentName("com.foo/bar && echo pwn"))
@@ -41,7 +40,7 @@ class ConsoleModeEngineTest {
             PREV_ANIM_WIN=1.0
         """.trimIndent()
 
-        val parsed = ConsoleModeEngine.parseBackupOutput(raw)
+        val parsed = ConsoleModeEngine.parseBackupOutput(raw, "id.yonbox.app.beta")
         assertEquals("com.mi.android.globallauncher", parsed.originalHomePackage)
         assertEquals("com.mi.android.globallauncher/com.miui.home.launcher.Launcher", parsed.originalHomeComponent)
         assertFalse(parsed.originalRestrictBg)
@@ -51,26 +50,35 @@ class ConsoleModeEngineTest {
     }
 
     @Test
-    fun `parseBackupOutput never records yonbox as original home fallback`() {
-        val raw = """
+    fun `parseBackupOutput never records yonbox official or beta as original home fallback`() {
+        val rawOfficial = """
             ORIG_HOME_ROLE=id.yonbox.app
-            ORIG_HOME_CMP=id.yonbox.app/.ConsoleHomeAlias
+            ORIG_HOME_CMP=id.yonbox.app/id.yonbox.app.ConsoleHomeAlias
             ORIG_RESTRICT_BG=true
         """.trimIndent()
+        val parsedOfficial = ConsoleModeEngine.parseBackupOutput(rawOfficial, "id.yonbox.app")
+        assertEquals("", parsedOfficial.originalHomePackage)
+        assertEquals("", parsedOfficial.originalHomeComponent)
+        assertTrue(parsedOfficial.originalRestrictBg)
 
-        val parsed = ConsoleModeEngine.parseBackupOutput(raw)
-        assertEquals("", parsed.originalHomePackage)
-        assertEquals("", parsed.originalHomeComponent)
-        assertTrue(parsed.originalRestrictBg)
+        val rawBeta = """
+            ORIG_HOME_ROLE=id.yonbox.app.beta
+            ORIG_HOME_CMP=id.yonbox.app.beta/id.yonbox.app.ConsoleHomeAlias
+            ORIG_RESTRICT_BG=false
+        """.trimIndent()
+        val parsedBeta = ConsoleModeEngine.parseBackupOutput(rawBeta, "id.yonbox.app.beta")
+        assertEquals("", parsedBeta.originalHomePackage)
+        assertEquals("", parsedBeta.originalHomeComponent)
     }
 
     @Test
-    fun `filterRestrictedTargets protects safety packages games and user kept apps`() {
+    fun `filterRestrictedTargets protects both official beta safety packages games and user kept apps`() {
         val thirdParty = listOf(
             "com.mobile.legends",
             "com.whatsapp",
             "com.spotify.music",
             "id.yonbox.app",
+            "id.yonbox.app.beta",
             "moe.shizuku.privileged.api",
             "com.google.android.inputmethod.latin",
             "com.instagram.android",
@@ -83,7 +91,7 @@ class ConsoleModeEngineTest {
     }
 
     @Test
-    fun `buildEnterConsoleCommand enables alias sets role grants appops and isolates netpolicy`() {
+    fun `buildEnterConsoleCommand targets beta package dynamically when invoked as beta flavor`() {
         val opts = ConsoleModeOptions(
             targetHz = 120,
             wildBoost = false,
@@ -96,14 +104,16 @@ class ConsoleModeEngineTest {
             options = opts,
             caps = xiaomi120Caps,
             restrictedTargets = listOf("com.instagram.android"),
-            allowedNetPackages = listOf("com.mobile.legends", "com.discord")
+            allowedNetPackages = listOf("com.mobile.legends", "com.discord"),
+            appPackageId = "id.yonbox.app.beta"
         )
 
-        assertTrue(cmd.contains("cmd appops set --user 0 id.yonbox.app GET_USAGE_STATS allow"))
-        assertTrue(cmd.contains("cmd appops set --user 0 id.yonbox.app SYSTEM_ALERT_WINDOW allow"))
-        assertTrue(cmd.contains("pm enable --user 0 ${ConsoleModeEngine.CONSOLE_HOME_ALIAS}"))
-        assertTrue(cmd.contains("cmd role add-role-holder --user 0 android.app.role.HOME id.yonbox.app"))
-        assertTrue(cmd.contains("cmd package set-home-activity --user 0 ${ConsoleModeEngine.CONSOLE_HOME_ALIAS}"))
+        val expectedAlias = "id.yonbox.app.beta/id.yonbox.app.ConsoleHomeAlias"
+        assertTrue(cmd.contains("cmd appops set --user 0 id.yonbox.app.beta GET_USAGE_STATS allow"))
+        assertTrue(cmd.contains("cmd appops set --user 0 id.yonbox.app.beta SYSTEM_ALERT_WINDOW allow"))
+        assertTrue(cmd.contains("pm enable --user 0 $expectedAlias"))
+        assertTrue(cmd.contains("cmd role add-role-holder --user 0 android.app.role.HOME id.yonbox.app.beta"))
+        assertTrue(cmd.contains("cmd package set-home-activity --user 0 $expectedAlias"))
         assertTrue(cmd.contains("cmd netpolicy set restrict-background true"))
         assertTrue(cmd.contains("cmd wifi set-scan-always-available disabled"))
         assertTrue(cmd.contains("com.instagram.android"))
@@ -111,7 +121,7 @@ class ConsoleModeEngineTest {
     }
 
     @Test
-    fun `buildExitConsoleCommand restores original home BEFORE disabling ConsoleHomeAlias`() {
+    fun `buildExitConsoleCommand restores original home BEFORE disabling Beta ConsoleHomeAlias`() {
         val snapshot = ConsoleModeSnapshot(
             active = true,
             originalHomePackage = "com.mi.android.globallauncher",
@@ -123,13 +133,20 @@ class ConsoleModeEngineTest {
             allowedNetPackages = listOf("com.mobile.legends")
         )
 
-        val exitCmd = ConsoleModeEngine.buildExitConsoleCommand(snapshot, xiaomi120Caps)
+        val expectedAlias = "id.yonbox.app.beta/id.yonbox.app.ConsoleHomeAlias"
+        val exitCmd = ConsoleModeEngine.buildExitConsoleCommand(
+            snapshot = snapshot,
+            caps = xiaomi120Caps,
+            appPackageId = "id.yonbox.app.beta"
+        )
         val restoreRoleIdx = exitCmd.indexOf("cmd role add-role-holder --user 0 android.app.role.HOME com.mi.android.globallauncher")
+        val removeBetaIdx = exitCmd.indexOf("cmd role remove-role-holder --user 0 android.app.role.HOME id.yonbox.app.beta")
         val setOrigHomeIdx = exitCmd.indexOf("cmd package set-home-activity --user 0 com.mi.android.globallauncher/com.miui.home.launcher.Launcher")
-        val disableAliasIdx = exitCmd.indexOf("pm disable --user 0 ${ConsoleModeEngine.CONSOLE_HOME_ALIAS}")
+        val disableAliasIdx = exitCmd.indexOf("pm disable --user 0 $expectedAlias")
 
         assertTrue(restoreRoleIdx >= 0)
-        assertTrue(setOrigHomeIdx > restoreRoleIdx)
+        assertTrue(removeBetaIdx > restoreRoleIdx)
+        assertTrue(setOrigHomeIdx > removeBetaIdx)
         assertTrue(disableAliasIdx > setOrigHomeIdx)
         assertTrue(exitCmd.contains("cmd netpolicy set restrict-background false"))
         assertTrue(exitCmd.contains("cmd wifi set-scan-always-available enabled"))

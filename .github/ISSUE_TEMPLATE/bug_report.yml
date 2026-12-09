@@ -1,0 +1,45 @@
+name: Bug Report
+description: Laporkan bug atau kendala pada Yonbox / Yonbox Beta
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: channel
+    attributes:
+      label: Versi / Channel Aplikasi
+      options:
+        - Official (id.yonbox.app)
+        - Beta (id.yonbox.app.beta)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Nomor Versi (lihat di menu Tentang / About)
+      placeholder: "v0.1.0 atau v0.2.0-beta.1"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: HP & Versi Android / ROM
+      placeholder: "Contoh: POCO F7 Pro · Android 16 (HyperOS 3)"
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Mode Koneksi
+      options:
+        - Koneksi Langsung (Wireless ADB)
+        - Shizuku
+        - Belum terhubung
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Penjelasan Bug & Langkah Reproduksi
+      placeholder: Jelaskan apa yang terjadi dan bagaimana cara memicunya...
+    validations:
+      required: true

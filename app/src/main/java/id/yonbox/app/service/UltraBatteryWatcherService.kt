@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.IBinder
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import id.yonbox.app.BuildConfig
 import id.yonbox.app.MainActivity
 import id.yonbox.app.R
 import id.yonbox.app.YonboxApp
@@ -317,11 +318,11 @@ class UltraBatteryWatcherService : Service() {
     companion object {
         private const val CHANNEL_ID = "yonbox_ultra_battery"
         private const val NOTIF_ID = 9033
-        private const val ACTION_START = "id.yonbox.app.ULTRA_WATCHER_START"
-        private const val ACTION_STOP = "id.yonbox.app.ULTRA_WATCHER_STOP"
-        private const val ACTION_EXTEND_5M = "id.yonbox.app.ULTRA_EXTEND_5M"
-        private const val ACTION_REFREEZE_NOW = "id.yonbox.app.ULTRA_REFREEZE_NOW"
-        private const val ACTION_DEACTIVATE_ULTRA = "id.yonbox.app.ULTRA_DEACTIVATE"
+        private const val ACTION_START = "${BuildConfig.APPLICATION_ID}.ULTRA_WATCHER_START"
+        private const val ACTION_STOP = "${BuildConfig.APPLICATION_ID}.ULTRA_WATCHER_STOP"
+        private const val ACTION_EXTEND_5M = "${BuildConfig.APPLICATION_ID}.ULTRA_EXTEND_5M"
+        private const val ACTION_REFREEZE_NOW = "${BuildConfig.APPLICATION_ID}.ULTRA_REFREEZE_NOW"
+        private const val ACTION_DEACTIVATE_ULTRA = "${BuildConfig.APPLICATION_ID}.ULTRA_DEACTIVATE"
         private const val EXTRA_PKG = "extra_pkg"
 
         fun start(context: Context) {

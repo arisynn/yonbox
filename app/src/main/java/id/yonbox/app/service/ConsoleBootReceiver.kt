@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import id.yonbox.app.YonboxApp
+import id.yonbox.app.domain.ConsoleModeEngine
 
 /**
  * Safety failsafe: if the device reboots unexpectedly while Console Mode was active,
@@ -24,7 +25,7 @@ class ConsoleBootReceiver : BroadcastReceiver() {
         }
 
         runCatching {
-            val alias = ComponentName(context.packageName, "${context.packageName}.ConsoleHomeAlias")
+            val alias = ComponentName(context.packageName, ConsoleModeEngine.CONSOLE_HOME_CLASS)
             context.packageManager.setComponentEnabledSetting(
                 alias,
                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
