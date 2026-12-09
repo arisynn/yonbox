@@ -28,10 +28,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -86,6 +89,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -564,46 +569,79 @@ private fun YonboxConsoleScreen(
         )
     }
 
-    // === 6. EXIT CONSOLE CONFIRMATION ===
+    // === 6. EXIT CONSOLE CONFIRMATION (Landscape Modal) ===
     if (showExitConfirmDialog) {
-        AlertDialog(
+        Dialog(
             onDismissRequest = { if (!isActionBusy) showExitConfirmDialog = false },
-            containerColor = Color(0xFF0E1742),
-            titleContentColor = Color.White,
-            textContentColor = Color(0xFFCFD9F5),
-            title = { Text("Keluar dari Yonbox Console?") },
-            text = {
-                Text(
-                    "Launcher Home HP, panel notifikasi, aplikasi yang dibekukan, jaringan, dan pengaturan layar akan dipulihkan kembali ke normal."
-                )
-            },
-            confirmButton = {
-                Button(
-                    enabled = !isActionBusy,
-                    colors = ButtonDefaults.buttonColors(containerColor = YonboxColors.Coral),
-                    onClick = {
-                        isActionBusy = true
-                        scope.launch {
-                            val res = app.controller.exitConsoleMode()
-                            showExitConfirmDialog = false
-                            isActionBusy = false
-                            Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
-                            onExitFinished()
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth(0.56f)
+                    .padding(16.dp),
+                shape = RoundedCornerShape(22.dp),
+                color = Color(0xFF0E1742),
+                border = BorderStroke(1.dp, YonboxColors.Coral.copy(alpha = 0.45f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            YonboxIcons.Restore,
+                            contentDescription = null,
+                            tint = YonboxColors.Coral,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "Keluar dari Yonbox Console?",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = "Launcher Home HP, panel notifikasi, semua aplikasi yang dibekukan, kebijakan jaringan, dan layar akan dipulihkan kembali ke normal.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFCFD9F5)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            enabled = !isActionBusy,
+                            onClick = { showExitConfirmDialog = false }
+                        ) {
+                            Text("Batal", color = Color.White.copy(alpha = 0.8f))
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            enabled = !isActionBusy,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = YonboxColors.Coral),
+                            onClick = {
+                                isActionBusy = true
+                                scope.launch {
+                                    val res = app.controller.exitConsoleMode()
+                                    showExitConfirmDialog = false
+                                    isActionBusy = false
+                                    Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                                    onExitFinished()
+                                }
+                            }
+                        ) {
+                            Text(if (isActionBusy) "Memulihkan..." else "Ya, Keluar Konsol", color = Color.White)
                         }
                     }
-                ) {
-                    Text(if (isActionBusy) "Memulihkan..." else "Ya, Keluar Konsol", color = Color.White)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !isActionBusy,
-                    onClick = { showExitConfirmDialog = false }
-                ) {
-                    Text("Batal", color = Color.White.copy(alpha = 0.8f))
                 }
             }
-        )
+        }
     }
 }
 
@@ -1121,128 +1159,201 @@ private fun ConsoleExceptionsDialog(
         }
     }
 
-    AlertDialog(
+    val listItems = if (selectedTab == 0) nonGames else allCandidates
+
+    Dialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF0E1742),
-        titleContentColor = Color.White,
-        textContentColor = Color.White,
-        title = { Text("Pengecualian Yonbox Console") },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                TabRow(
-                    selectedTabIndex = selectedTab,
-                    containerColor = Color(0xFF162259),
-                    contentColor = Color.White
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.84f)
+                .fillMaxHeight(0.84f),
+            shape = RoundedCornerShape(22.dp),
+            color = Color(0xFF0E1742),
+            border = BorderStroke(1.dp, YonboxColors.BrandBlueBright.copy(alpha = 0.35f))
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(18.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // Left Pane: Title, Category Tabs, Search, Explanation, Save/Cancel
+                Column(
+                    modifier = Modifier
+                        .weight(0.42f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Tab(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        text = { Text("Rak & Sidekick (${shelfSet.size})") }
-                    )
-                    Tab(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        text = { Text("Aktif di Latar (${keepBgSet.size})") }
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Pengecualian Konsol",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Surface(
+                                onClick = { selectedTab = 0 },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selectedTab == 0) YonboxColors.BrandBlue else Color(0xFF162259)
+                            ) {
+                                Text(
+                                    text = "Rak & Sidekick (${shelfSet.size})",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                )
+                            }
+                            Surface(
+                                onClick = { selectedTab = 1 },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selectedTab == 1) YonboxColors.BrandBlue else Color(0xFF162259)
+                            ) {
+                                Text(
+                                    text = "Aktif Latar (${keepBgSet.size})",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Cari aplikasi...", color = Color(0xFF98A7D1), style = MaterialTheme.typography.bodySmall) },
+                            leadingIcon = { Icon(YonboxIcons.Search, contentDescription = null, tint = Color(0xFF98A7D1), modifier = Modifier.size(16.dp)) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Text(
+                            text = if (selectedTab == 0) {
+                                "App yang dicentang tampil di Rak Konsol & ikon melayang Yonbox Sidekick (tidak dibekukan)."
+                            } else {
+                                "App yang dicentang tetap berjalan di latar & akses jaringannya diizinkan (misal Discord / Musik)."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF98A7D1)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Batal", color = Color(0xFFCFD9F5))
+                        }
+                        Button(
+                            onClick = {
+                                onSave(
+                                    currentOptions.copy(
+                                        extraConsoleShelfPackages = shelfSet,
+                                        keepBackgroundPackages = keepBgSet
+                                    )
+                                )
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = YonboxColors.BrandBlue),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Simpan", color = Color.White)
+                        }
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Cari aplikasi...", color = Color(0xFF98A7D1)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = if (selectedTab == 0) {
-                        "Default rak hanya berisi Game. App yang dicentang tampil di Rak Konsol & Jendela Melayang Sidekick."
-                    } else {
-                        "App yang dicentang tidak dibekukan dan jaringannya tetap diizinkan (misal Discord / Musik)."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF98A7D1)
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                val listItems = if (selectedTab == 0) nonGames else allCandidates
-                LazyColumn(
+                // Right Pane: Full-height spacious app list (5-6 apps clearly visible at once!)
+                Surface(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 220.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                        .weight(0.58f)
+                        .fillMaxHeight(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF0A1238),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
                 ) {
-                    items(listItems, key = { it.packageName }) { item ->
-                        val checked = if (selectedTab == 0) {
-                            item.packageName in shelfSet
-                        } else {
-                            item.packageName in keepBgSet
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    if (selectedTab == 0) {
-                                        shelfSet = if (checked) shelfSet - item.packageName else shelfSet + item.packageName
-                                    } else {
-                                        keepBgSet = if (checked) keepBgSet - item.packageName else keepBgSet + item.packageName
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        items(listItems, key = { it.packageName }) { item ->
+                            val checked = if (selectedTab == 0) {
+                                item.packageName in shelfSet
+                            } else {
+                                item.packageName in keepBgSet
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (checked) YonboxColors.BrandBlue.copy(alpha = 0.18f) else Color.Transparent)
+                                    .clickable {
+                                        if (selectedTab == 0) {
+                                            shelfSet = if (checked) shelfSet - item.packageName else shelfSet + item.packageName
+                                        } else {
+                                            keepBgSet = if (checked) keepBgSet - item.packageName else keepBgSet + item.packageName
+                                        }
                                     }
-                                }
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = checked,
-                                onCheckedChange = { isChecked ->
-                                    if (selectedTab == 0) {
-                                        shelfSet = if (isChecked) shelfSet + item.packageName else shelfSet - item.packageName
-                                    } else {
-                                        keepBgSet = if (isChecked) keepBgSet + item.packageName else keepBgSet - item.packageName
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { isChecked ->
+                                        if (selectedTab == 0) {
+                                            shelfSet = if (isChecked) shelfSet + item.packageName else shelfSet - item.packageName
+                                        } else {
+                                            keepBgSet = if (isChecked) keepBgSet + item.packageName else keepBgSet - item.packageName
+                                        }
                                     }
-                                }
-                            )
-                            AppIconBitmap(packageName = item.packageName, size = 28.dp)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White)
-                                Text(
-                                    item.packageName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF98A7D1),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
                                 )
+                                AppIconBitmap(packageName = item.packageName, size = 30.dp)
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = Color.White
+                                    )
+                                    Text(
+                                        text = item.packageName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF98A7D1),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                colors = ButtonDefaults.buttonColors(containerColor = YonboxColors.BrandBlue),
-                onClick = {
-                    onSave(
-                        currentOptions.copy(
-                            extraConsoleShelfPackages = shelfSet,
-                            keepBackgroundPackages = keepBgSet
-                        )
-                    )
-                }
-            ) {
-                Text("Simpan", color = Color.White)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal", color = Color(0xFF98A7D1))
-            }
         }
-    )
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConsoleProfileDialog(
     profile: AppProfile,
@@ -1268,121 +1379,200 @@ private fun ConsoleProfileDialog(
         )
     }
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF0E1742),
-        titleContentColor = Color.White,
-        textContentColor = Color.White,
-        title = { Text("Profil ${profile.appLabel}") },
-        text = {
-            Column(
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.82f)
+                .fillMaxHeight(0.80f),
+            shape = RoundedCornerShape(22.dp),
+            color = Color(0xFF0E1742),
+            border = BorderStroke(1.dp, YonboxColors.BrandBlueBright.copy(alpha = 0.35f))
+        ) {
+            Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .fillMaxSize()
+                    .padding(18.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Text("Mode Pintar", style = MaterialTheme.typography.labelLarge, color = Color(0xFFCFD9F5))
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                // Left Pane: Game identity, Smart Mode selector, Preview & Actions
+                Column(
+                    modifier = Modifier
+                        .weight(0.48f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    SmartProfileMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = smartMode == mode,
-                            onClick = { smartMode = mode },
-                            label = { Text(mode.label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = YonboxColors.BrandBlue,
-                                selectedLabelColor = Color.White
-                            )
-                        )
-                    }
-                }
-
-                if (smartMode == SmartProfileMode.CUSTOM) {
-                    Text("Resolusi Render", style = MaterialTheme.typography.labelLarge, color = Color(0xFFCFD9F5))
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        DownscalePreset.entries.forEach { preset ->
-                            FilterChip(
-                                selected = downscale == preset,
-                                onClick = { downscale = preset },
-                                label = { Text("${preset.shortLabel} (${preset.approxTag})") },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = YonboxColors.BrandBlue,
-                                    selectedLabelColor = Color.White
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AppIconBitmap(packageName = profile.packageName, size = 34.dp)
+                            Column {
+                                Text(
+                                    text = profile.appLabel,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                            )
+                                Text(
+                                    text = "Profil Per-Game",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF98A7D1)
+                                )
+                            }
+                        }
+
+                        Text("Mode Pintar", style = MaterialTheme.typography.labelLarge, color = Color(0xFFCFD9F5))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            SmartProfileMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = smartMode == mode,
+                                    onClick = { smartMode = mode },
+                                    label = { Text(mode.label) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = YonboxColors.BrandBlue,
+                                        selectedLabelColor = Color.White
+                                    )
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFF162259),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(
+                                    text = "Preview: ${resolvedPreview.downscale.shortLabel} · ${resolvedPreview.fpsTarget.label}",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    text = resolvedPreview.reason,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF98A7D1)
+                                )
+                            }
                         }
                     }
 
-                    Text("Target FPS", style = MaterialTheme.typography.labelLarge, color = Color(0xFFCFD9F5))
                     Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        FpsTarget.entries.forEach { fps ->
-                            FilterChip(
-                                selected = fpsTarget == fps,
-                                onClick = { fpsTarget = fps },
-                                label = { Text(fps.label) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = YonboxColors.BrandBlue,
-                                    selectedLabelColor = Color.White
+                        TextButton(onClick = onReset) {
+                            Text("Reset", color = Color(0xFFFCA5A5))
+                        }
+                        TextButton(onClick = onDismiss) {
+                            Text("Batal", color = Color(0xFF98A7D1))
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                        Button(
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = YonboxColors.BrandBlue),
+                            onClick = {
+                                onApplyAndSave(
+                                    profile.copy(
+                                        smartMode = smartMode,
+                                        downscale = downscale,
+                                        fpsTarget = fpsTarget
+                                    )
                                 )
-                            )
+                            }
+                        ) {
+                            Text("Simpan", color = Color.White)
                         }
                     }
                 }
 
+                // Right Pane: Custom Scale & FPS grid (or mode info summary)
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF162259)
+                    modifier = Modifier
+                        .weight(0.52f)
+                        .fillMaxHeight(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF0A1238),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
                 ) {
-                    Column(modifier = Modifier.padding(10.dp)) {
-                        Text(
-                            text = "Preview: ${resolvedPreview.downscale.shortLabel} · ${resolvedPreview.fpsTarget.label}",
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = resolvedPreview.reason,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF98A7D1)
-                        )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (smartMode == SmartProfileMode.CUSTOM) {
+                            Text("Resolusi Render", style = MaterialTheme.typography.labelLarge, color = Color(0xFFCFD9F5))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                DownscalePreset.entries.forEach { preset ->
+                                    FilterChip(
+                                        selected = downscale == preset,
+                                        onClick = { downscale = preset },
+                                        label = { Text("${preset.shortLabel} (${preset.approxTag})") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = YonboxColors.BrandBlue,
+                                            selectedLabelColor = Color.White
+                                        )
+                                    )
+                                }
+                            }
+
+                            Text("Target FPS", style = MaterialTheme.typography.labelLarge, color = Color(0xFFCFD9F5))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                FpsTarget.entries.forEach { fps ->
+                                    FilterChip(
+                                        selected = fpsTarget == fps,
+                                        onClick = { fpsTarget = fps },
+                                        label = { Text(fps.label) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = YonboxColors.BrandBlue,
+                                            selectedLabelColor = Color.White
+                                        )
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = "Pengaturan Mode ${smartMode.label}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = smartMode.tagline,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF98A7D1)
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "• Resolusi otomatis: ${resolvedPreview.downscale.shortLabel} (${resolvedPreview.downscale.approxTag})\n• Target FPS: ${resolvedPreview.fpsTarget.label}\n• Pilih mode Kustom di sebelah kiri jika ingin mengatur skala & FPS secara manual.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFCFD9F5),
+                                lineHeight = 20.sp
+                            )
+                        }
                     }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                colors = ButtonDefaults.buttonColors(containerColor = YonboxColors.BrandBlue),
-                onClick = {
-                    onApplyAndSave(
-                        profile.copy(
-                            smartMode = smartMode,
-                            downscale = downscale,
-                            fpsTarget = fpsTarget
-                        )
-                    )
-                }
-            ) {
-                Text("Simpan & Terapkan", color = Color.White)
-            }
-        },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TextButton(onClick = onReset) {
-                    Text("Reset", color = Color(0xFFFCA5A5))
-                }
-                TextButton(onClick = onDismiss) {
-                    Text("Batal", color = Color(0xFF98A7D1))
                 }
             }
         }
-    )
+    }
 }
 
 private fun formatClockNow(): String {
