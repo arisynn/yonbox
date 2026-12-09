@@ -40,6 +40,7 @@ import id.yonbox.app.ui.UpdateUiState
 import id.yonbox.app.ui.YonboxViewModel
 import id.yonbox.app.ui.components.YonboxAnimatedLogo
 import id.yonbox.app.ui.components.YonboxIcons
+import id.yonbox.app.ui.components.YonboxWordmark
 import id.yonbox.app.ui.theme.YonboxColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -68,13 +69,9 @@ fun AboutSheetContent(vm: YonboxViewModel) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             YonboxAnimatedLogo(size = 72.dp, isActive = true, showContainerBg = true)
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "Yonbox",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+            YonboxWordmark(height = 24.dp)
+            Spacer(modifier = Modifier.height(6.dp))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically

@@ -10,8 +10,7 @@ data class UltraBatteryOptions(
     val layerSaverAndDoze: Boolean = true,
     val layerRadioScanOff: Boolean = true,
     val keepBluetoothOn: Boolean = false,
-    val layerFreezeApps: Boolean = true,
-    val restrictSocialBackground: Boolean = true
+    val layerFreezeApps: Boolean = true
 )
 
 @Serializable
@@ -21,43 +20,32 @@ data class UltraBatterySnapshot(
     val options: UltraBatteryOptions = UltraBatteryOptions(),
     val settingsBackup: Map<String, String> = emptyMap(),
     val frozenPackages: List<String> = emptyList(),
-    val restrictedSocialPackages: List<String> = emptyList()
+    val keptPackages: List<String> = emptyList(),
+    val tempUnlockedUntilMs: Map<String, Long> = emptyMap()
 )
 
 /**
- * Upgraded universal "Hemat Baterai Ultra Pro Max" engine:
- * - 100% reversible via automatic pre-activation system settings + package backup
- * - Works on Android 7.0+ (API 24+) across Xiaomi/HyperOS, Samsung, OPLUS, vivo, and AOSP
- * - Modular 4-layer control (Display/Haptic, Battery Saver + Aggressive Doze, Radio/Scan, App Freeze)
- * - Supports 1-tap emergency unfreeze for any single suspended app
- * - Never distorts global `wm size`
+ * Manual-control, 100% reversible "Hemat Baterai Ultra" engine:
+ * - Zero automatic mode or automatic app whitelisting: user explicitly selects which apps stay active.
+ * - Suspends all other 3rd-party apps with Android's native `SuspendDialogInfo` ("Buka 5 Menit" button),
+ *   falling back cleanly to `pm suspend` on older Android versions (< API 29).
+ * - Supports 5-minute temporary unlock + automatic re-freeze via `UltraBatteryWatcherService`.
+ * - Never touches global `wm size`.
  */
 object UltraBatteryEngine {
 
-    val SOCIAL_RESTRICT_PACKAGES = listOf(
-        "com.twitter.android",
-        "com.ss.android.ugc.trill",
-        "com.instagram.android"
-    )
+    const val TEMP_UNLOCK_DURATION_MS: Long = 5L * 60L * 1000L
 
-    val ESSENTIAL_KEEP_PACKAGES = setOf(
+    /**
+     * Bare minimum core-safety packages only (so Yonbox, Shizuku & keyboard never lock the user out).
+     * All regular apps (WhatsApp, Spotify, Instagram, etc.) are 100% chosen manually by the user!
+     */
+    val CORE_SAFETY_PACKAGES = setOf(
         "id.yonbox.app",
         "moe.shizuku.privileged.api",
-        "com.whatsapp",
-        "org.telegram.messenger",
-        "com.twitter.android",
-        "com.ss.android.ugc.trill",
-        "com.instagram.android",
-        "com.termux",
-        "com.android.chrome",
-        "com.google.android.gm",
         "com.google.android.inputmethod.latin",
-        "com.android.deskclock",
-        "com.android.contacts",
-        "com.google.android.contacts",
         "com.preff.kb.xm",
-        "com.spotify.music",
-        "com.yonzmusic.app"
+        "com.android.deskclock"
     )
 
     private val BACKUP_KEYS = listOf(
@@ -121,17 +109,20 @@ object UltraBatteryEngine {
         return "pm list packages --user 0 -3 -e 2>/dev/null | sed 's/^package://' | sort"
     }
 
+    /**
+     * Filters 3rd-party packages to freeze:
+     * keeps ONLY bare system-safety packages + apps explicitly chosen by the user (`userKeepPackages`).
+     */
     fun filterFreezeTargets(
         allThirdParty: List<String>,
-        userWhitelist: Set<String>
+        userKeepPackages: Set<String>
     ): List<String> {
-        val keep = ESSENTIAL_KEEP_PACKAGES + userWhitelist
+        val keep = CORE_SAFETY_PACKAGES + userKeepPackages
         return allThirdParty
             .map { it.trim() }
             .filter { pkg ->
                 CommandBuilder.isValidPackageName(pkg) &&
                     pkg !in keep &&
-                    !pkg.startsWith("com.termux.") &&
                     !pkg.startsWith("org.chromium.webapk.") &&
                     !pkg.startsWith("com.google.android.inputmethod.")
             }
@@ -207,29 +198,64 @@ object UltraBatteryEngine {
         return cmds.joinToString("\n")
     }
 
-    fun buildFreezePackagesCommand(
-        targets: List<String>,
-        socialPackages: List<String>
-    ): String {
-        val validTargets = targets.filter(CommandBuilder::isValidPackageName)
-        val validSocial = socialPackages.filter(CommandBuilder::isValidPackageName)
+    /**
+     * Suspends packages using `SuspendAppHelper` (custom native OS dialog with "Buka 5 Menit" button),
+     * falling back cleanly to standard `pm suspend` on older Android versions.
+     */
+    fun buildFreezePackagesCommand(targets: List<String>): String {
+        val validTargets = targets.filter(CommandBuilder::isValidPackageName).distinct()
         val cmds = mutableListOf("set +e")
 
         if (validTargets.isNotEmpty()) {
-            // Suspend in batches of 40 so command line stays compact & fast
+            cmds += "YONBOX_APK=$(pm path id.yonbox.app 2>/dev/null | head -n1 | sed 's/^package://')"
             validTargets.chunked(40).forEach { chunk ->
-                cmds += "pm suspend --user 0 ${chunk.joinToString(" ")} >/dev/null 2>&1"
+                val joined = chunk.joinToString(" ")
+                cmds += "if [ -n \"\$YONBOX_APK\" ]; then export CLASSPATH=\"\$YONBOX_APK\"; app_process /system/bin id.yonbox.app.shell.SuspendAppHelper suspend $joined >/dev/null 2>&1 || pm suspend --user 0 $joined >/dev/null 2>&1; else pm suspend --user 0 $joined >/dev/null 2>&1; fi"
             }
             cmds += "for p in ${validTargets.joinToString(" ")}; do cmd appops set --user 0 \"\$p\" RUN_ANY_IN_BACKGROUND ignore >/dev/null 2>&1; am set-standby-bucket --user 0 \"\$p\" restricted >/dev/null 2>&1; am set-inactive --user 0 \"\$p\" true >/dev/null 2>&1; am force-stop --user 0 \"\$p\" >/dev/null 2>&1; done"
-        }
-
-        if (validSocial.isNotEmpty()) {
-            cmds += "for s in ${validSocial.joinToString(" ")}; do cmd appops set --user 0 \"\$s\" RUN_ANY_IN_BACKGROUND ignore >/dev/null 2>&1; am set-standby-bucket --user 0 \"\$s\" rare >/dev/null 2>&1; done"
         }
 
         cmds += "am kill-all >/dev/null 2>&1"
         cmds += "echo FROZEN:${validTargets.size}"
         return cmds.joinToString("\n")
+    }
+
+    /**
+     * Re-freezes a single app (e.g. when its 5-minute temporary unlock timer finishes)
+     * keeping the custom "Buka 5 Menit" OS dialog attached.
+     */
+    fun buildRefreezeSinglePackageCommand(packageName: String): String {
+        val pkg = CommandBuilder.requireValidPackage(packageName)
+        return """
+            set +e
+            YONBOX_APK=${'$'}(pm path id.yonbox.app 2>/dev/null | head -n1 | sed 's/^package://')
+            if [ -n "${'$'}YONBOX_APK" ]; then
+              export CLASSPATH="${'$'}YONBOX_APK"
+              app_process /system/bin id.yonbox.app.shell.SuspendAppHelper suspend $pkg >/dev/null 2>&1 || pm suspend --user 0 $pkg >/dev/null 2>&1
+            else
+              pm suspend --user 0 $pkg >/dev/null 2>&1
+            fi
+            cmd appops set --user 0 $pkg RUN_ANY_IN_BACKGROUND ignore >/dev/null 2>&1
+            am set-standby-bucket --user 0 $pkg restricted >/dev/null 2>&1
+            am set-inactive --user 0 $pkg true >/dev/null 2>&1
+            am force-stop --user 0 $pkg >/dev/null 2>&1
+            echo REFROZEN:$pkg
+        """.trimIndent()
+    }
+
+    /**
+     * Called when user taps "Buka 5 Menit" on the OS dialog (Android already unsuspended it),
+     * restoring background execution smoothly during the 5-minute window.
+     */
+    fun buildRestoreBackgroundOnlyCommand(packageName: String): String {
+        val pkg = CommandBuilder.requireValidPackage(packageName)
+        return """
+            set +e
+            cmd appops set --user 0 $pkg RUN_ANY_IN_BACKGROUND default >/dev/null 2>&1
+            am set-standby-bucket --user 0 $pkg active >/dev/null 2>&1
+            am set-inactive --user 0 $pkg false >/dev/null 2>&1
+            echo TEMP_READY:$pkg
+        """.trimIndent()
     }
 
     fun buildAllowSinglePackageCommand(packageName: String): String {
@@ -250,21 +276,18 @@ object UltraBatteryEngine {
     ): String {
         val cmds = mutableListOf("set +e")
 
-        // 1. Unsuspend & restore background permissions for all frozen packages
-        val frozen = snapshot.frozenPackages.filter(CommandBuilder::isValidPackageName)
-        if (frozen.isNotEmpty()) {
-            frozen.chunked(40).forEach { chunk ->
+        // Unsuspend & restore background permissions for both frozen and temporarily-unlocked packages
+        val allAffected = (snapshot.frozenPackages + snapshot.tempUnlockedUntilMs.keys)
+            .filter(CommandBuilder::isValidPackageName)
+            .distinct()
+        if (allAffected.isNotEmpty()) {
+            allAffected.chunked(40).forEach { chunk ->
                 cmds += "pm unsuspend --user 0 ${chunk.joinToString(" ")} >/dev/null 2>&1"
             }
-            cmds += "for p in ${frozen.joinToString(" ")}; do cmd appops set --user 0 \"\$p\" RUN_ANY_IN_BACKGROUND default >/dev/null 2>&1; am set-standby-bucket --user 0 \"\$p\" working_set >/dev/null 2>&1; am set-inactive --user 0 \"\$p\" false >/dev/null 2>&1; done"
+            cmds += "for p in ${allAffected.joinToString(" ")}; do cmd appops set --user 0 \"\$p\" RUN_ANY_IN_BACKGROUND default >/dev/null 2>&1; am set-standby-bucket --user 0 \"\$p\" working_set >/dev/null 2>&1; am set-inactive --user 0 \"\$p\" false >/dev/null 2>&1; done"
         }
 
-        val social = snapshot.restrictedSocialPackages.filter(CommandBuilder::isValidPackageName)
-        if (social.isNotEmpty()) {
-            cmds += "for s in ${social.joinToString(" ")}; do cmd appops set --user 0 \"\$s\" RUN_ANY_IN_BACKGROUND default >/dev/null 2>&1; am set-standby-bucket --user 0 \"\$s\" active >/dev/null 2>&1; done"
-        }
-
-        // 2. Restore backed-up settings cleanly
+        // Restore backed-up settings cleanly
         val bak = snapshot.settingsBackup
         val prevLowPower = bak["PREV_LOW_POWER"]?.takeIf { it == "0" || it == "1" } ?: "0"
         cmds += "cmd power set-mode $prevLowPower >/dev/null 2>&1"
@@ -291,7 +314,6 @@ object UltraBatteryEngine {
         }
         cmds += "logcat -G 256K >/dev/null 2>&1"
 
-        // Ensure standard session defaults are clean if backup lacked keys
         val maxHz = caps.supportedRefreshRates.maxOrNull() ?: 60
         if (!bak.containsKey("PREV_PEAK_HZ")) {
             cmds += "settings put system peak_refresh_rate $maxHz >/dev/null 2>&1"

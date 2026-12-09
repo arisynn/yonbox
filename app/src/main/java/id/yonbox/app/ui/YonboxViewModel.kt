@@ -70,6 +70,7 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
     val whitelist = repository.whitelist
     val themeMode = repository.themeMode
     val ultraBattery = repository.ultraBattery
+    val ultraKeepPackages = repository.ultraKeepPackages
     val logs = hybrid.logs
 
     val signingSha256: String by lazy { readAppSigningSha256() }
@@ -406,8 +407,11 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         res
     }
 
-    fun activateUltraBattery(options: id.yonbox.app.domain.UltraBatteryOptions) = runBusy("Mengaktifkan Hemat Ultra Pro Max...") {
-        val res = controller.activateUltraBattery(options)
+    fun activateUltraBattery(
+        options: id.yonbox.app.domain.UltraBatteryOptions,
+        keepPackages: Set<String>
+    ) = runBusy("Mengaktifkan Hemat Baterai Ultra...") {
+        val res = controller.activateUltraBattery(options, keepPackages)
         if (res.success) _activeSystemSessionLabel.value = "Hemat Ultra"
         refreshDisplayTelemetryOnly()
         res
@@ -425,8 +429,20 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         res
     }
 
-    fun allowFrozenApp(packageName: String) = runBusy("Mencairkan & membuka app...") {
-        controller.allowSingleFrozenApp(packageName, launchAfter = true)
+    fun tempUnlockFrozenApp(packageName: String) = runBusy("Membuka app untuk 5 menit...") {
+        controller.tempUnlockFrozenAppFiveMinutes(packageName, launchAfter = true)
+    }
+
+    fun extendTempUnlock(packageName: String) = runBusy("Memperpanjang +5 menit...") {
+        controller.extendTempUnlockFiveMinutes(packageName)
+    }
+
+    fun refreezeTempApp(packageName: String) = runBusy("Membekukan kembali app...") {
+        controller.refreezeTemporaryApp(packageName)
+    }
+
+    fun keepFrozenAppActive(packageName: String) = runBusy("Memindahkan ke Aktif Terus...") {
+        controller.keepAppActiveDuringUltra(packageName, launchAfter = true)
     }
 
     fun refreshThermalAndPing() {

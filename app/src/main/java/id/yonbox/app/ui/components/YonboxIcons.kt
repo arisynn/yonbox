@@ -1,6 +1,7 @@
 package id.yonbox.app.ui.components
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -9,12 +10,18 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
 /**
- * Custom Yonbox SVG Icon Set (12 official Yonbox brand icons + cohesive Lucide-style 1.65dp stroke icons).
- * All icons share a 24x24 viewport with crisp rounded caps & joins for a unified minimalist aesthetic.
+ * Refined pure-SVG Lucide-precision icon system for Yonbox.
+ * Every icon uses a strict 24x24 optical grid, 1.85dp rounded strokes,
+ * mathematically centered arcs, and crisp filled dots where appropriate.
  */
 object YonboxIcons {
 
-    private fun strokeIcon(name: String, vararg paths: String, strokeWidth: Float = 1.65f): ImageVector {
+    private fun svgIcon(
+        name: String,
+        strokePaths: List<String> = emptyList(),
+        fillPaths: List<String> = emptyList(),
+        strokeWidth: Float = 1.85f
+    ): ImageVector {
         val builder = ImageVector.Builder(
             name = name,
             defaultWidth = 24.dp,
@@ -22,7 +29,7 @@ object YonboxIcons {
             viewportWidth = 24f,
             viewportHeight = 24f
         )
-        for (d in paths) {
+        for (d in strokePaths) {
             val nodes = PathParser().parsePathString(d).toNodes()
             builder.addPath(
                 pathData = nodes,
@@ -32,249 +39,456 @@ object YonboxIcons {
                 strokeLineJoin = StrokeJoin.Round
             )
         }
+        for (d in fillPaths) {
+            val nodes = PathParser().parsePathString(d).toNodes()
+            builder.addPath(
+                pathData = nodes,
+                fill = SolidColor(Color.White),
+                pathFillType = PathFillType.NonZero
+            )
+        }
         return builder.build()
     }
 
-    // === 12 Official Yonbox Custom SVG Icons ===
+    private fun dot(cx: Float, cy: Float, r: Float = 1.05f): String =
+        "M${cx - r},$cy a$r,$r 0 1,0 ${r * 2},0 a$r,$r 0 1,0 ${-r * 2},0"
 
+    // === Navigation & Core Brand Icons ===
+
+    /** Sleek ergonomic gamepad (Permainan tab) */
     val Gamepad: ImageVector by lazy {
-        strokeIcon(
-            "Gamepad",
-            "M7 7h10c2 0 3 2 4 6l1 4c.4 2-2 3-3.5 1L16 15H8l-2.5 3C4 20 1.6 19 2 17l1-4c1-4 2-6 4-6Z",
-            "M6 11v4M4 13h4",
-            "M16 10.3a.7 .7 0 1 0 0 1.4a.7 .7 0 1 0 0 -1.4",
-            "M19 12.3a.7 .7 0 1 0 0 1.4a.7 .7 0 1 0 0 -1.4"
+        svgIcon(
+            name = "Gamepad",
+            strokePaths = listOf(
+                "M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5Z",
+                "M6 11h4",
+                "M8 9v4"
+            ),
+            fillPaths = listOf(
+                dot(15.2f, 12.2f, 1.05f),
+                dot(18.0f, 10.2f, 1.05f)
+            )
         )
     }
 
+    /** Crisp system tuning sliders (Sistem tab — distinct from Sun) */
     val Settings: ImageVector by lazy {
-        strokeIcon(
-            "Settings",
-            "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0 -6",
-            "M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"
+        svgIcon(
+            name = "Settings",
+            strokePaths = listOf(
+                "M21 5h-7",
+                "M10 5H3",
+                "M14 3v4",
+                "M21 12h-9",
+                "M8 12H3",
+                "M8 10v4",
+                "M21 19h-5",
+                "M12 19H3",
+                "M16 17v4"
+            )
         )
     }
 
+    /** Clean symmetrical link/bridge icon (Koneksi tab) */
     val Connection: ImageVector by lazy {
-        strokeIcon(
-            "Connection",
-            "M9 15l6-6",
-            "M8 17l-2 2a3.5 3.5 0 0 1-5-5l5-5a3.5 3.5 0 0 1 5 0",
-            "M16 7l2-2a3.5 3.5 0 0 1 5 5l-5 5a3.5 3.5 0 0 1-5 0"
+        svgIcon(
+            name = "Connection",
+            strokePaths = listOf(
+                "M9 17H7A5 5 0 0 1 7 7h2",
+                "M15 7h2a5 5 0 1 1 0 10h-2",
+                "M8 12h8"
+            )
         )
     }
 
+    /** Centered charging/power battery icon */
     val Battery: ImageVector by lazy {
-        strokeIcon(
-            "Battery",
-            "M5 7h13a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z",
-            "M22 10v4",
-            "M11 9l-3 4h4l-2 3"
+        svgIcon(
+            name = "Battery",
+            strokePaths = listOf(
+                "M15 7h1a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-2",
+                "M6 7H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h1",
+                "M11 7l-3 5h4l-3 5",
+                "M22 11v2"
+            )
         )
     }
 
+    /** Precision thermometer with filled bulb */
     val Thermal: ImageVector by lazy {
-        strokeIcon(
-            "Thermal",
-            "M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0Z",
-            "M12 8v9M17 7h3M17 11h3",
-            "M12 15.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0 -3"
+        svgIcon(
+            name = "Thermal",
+            strokePaths = listOf(
+                "M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z",
+                "M12 9v6"
+            ),
+            fillPaths = listOf(
+                dot(12f, 17.5f, 1.6f)
+            )
         )
     }
 
+    /** Mathematically centered speedometer / FPS gauge */
     val Fps: ImageVector by lazy {
-        strokeIcon(
-            "Fps",
-            "M4 18a9 9 0 1 1 16 0",
-            "M12 12l5-5M4 12h2M12 3v2M18 12h2",
-            "M12 10.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0 -3"
+        svgIcon(
+            name = "Fps",
+            strokePaths = listOf(
+                "M3.34 19a10 10 0 1 1 17.32 0",
+                "M12 14l4.2-4.2"
+            ),
+            fillPaths = listOf(
+                dot(12f, 14f, 1.45f)
+            )
         )
     }
 
+    /** Clean Focus / Do-Not-Disturb bell-off */
     val Focus: ImageVector by lazy {
-        strokeIcon(
-            "Focus",
-            "M5 16h14l-2-3V9a5 5 0 0 0-10 0v4l-2 3Z",
-            "M10 19a2 2 0 0 0 4 0",
-            "M3 3l18 18"
+        svgIcon(
+            name = "Focus",
+            strokePaths = listOf(
+                "M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5",
+                "M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7",
+                "M10.3 21a1.94 1.94 0 0 0 3.4 0",
+                "M2 2l20 20"
+            )
         )
     }
 
+    /** Clean Wi-Fi / Ping signal waves with crisp filled origin dot */
     val Network: ImageVector by lazy {
-        strokeIcon(
-            "Network",
-            "M3 9a14 14 0 0 1 18 0",
-            "M6 12a9 9 0 0 1 12 0",
-            "M9 15a5 5 0 0 1 6 0",
-            "M12 18a1 1 0 1 0 0 2a1 1 0 1 0 0 -2"
+        svgIcon(
+            name = "Network",
+            strokePaths = listOf(
+                "M2 8.82a15 15 0 0 1 20 0",
+                "M5 12.86a10 10 0 0 1 14 0",
+                "M8.5 16.43a5 5 0 0 1 7 0"
+            ),
+            fillPaths = listOf(
+                dot(12f, 19.6f, 1.25f)
+            )
         )
     }
 
+    /** Clean security shield-check (Anti-Ban / Non-Root) */
     val NonRoot: ImageVector by lazy {
-        strokeIcon(
-            "NonRoot",
-            "M12 3l9 4v5c0 5-4 8-9 10-5-2-9-5-9-10V7l9-4Z",
-            "M8 12l3 3 5-6"
+        svgIcon(
+            name = "NonRoot",
+            strokePaths = listOf(
+                "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1Z",
+                "M9 12l2 2 4-4"
+            )
         )
     }
 
+    /** Crisp focus-target per-app frame */
     val PerApp: ImageVector by lazy {
-        strokeIcon(
-            "PerApp",
-            "M9 6h6a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3Z",
-            "M9 12h6M12 9v6M3 9V5a2 2 0 0 1 2-2h4M21 15v4a2 2 0 0 1-2 2h-4"
+        svgIcon(
+            name = "PerApp",
+            strokePaths = listOf(
+                "M3 7V5a2 2 0 0 1 2-2h2",
+                "M17 3h2a2 2 0 0 1 2 2v2",
+                "M21 17v2a2 2 0 0 1-2 2h-2",
+                "M7 21H5a2 2 0 0 1-2-2v-2",
+                "M9 7h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"
+            )
         )
     }
 
+    /** Crisp 3-layer render scale stack */
     val RenderScale: ImageVector by lazy {
-        strokeIcon(
-            "RenderScale",
-            "M12 3l9 5-9 5-9-5 9-5Z",
-            "M3 12l9 5 9-5",
-            "M3 16l9 5 9-5"
+        svgIcon(
+            name = "RenderScale",
+            strokePaths = listOf(
+                "M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z",
+                "M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12",
+                "M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"
+            )
         )
     }
 
+    /** Exact geometric Lucide rotate-ccw */
     val Restore: ImageVector by lazy {
-        strokeIcon(
-            "Restore",
-            "M3 11a9 9 0 1 1 3 8",
-            "M3 5v6h6",
-            "M12 7v6l4 2"
+        svgIcon(
+            name = "Restore",
+            strokePaths = listOf(
+                "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8",
+                "M3 3v5h5"
+            )
         )
     }
 
-    // === Matching Lucide-Style 1.65dp Minimal Utility Icons ===
+    // === Utility & Action Icons ===
 
     val Play: ImageVector by lazy {
-        strokeIcon("Play", "M7 5.5l11 6.5-11 6.5V5.5Z")
+        svgIcon(
+            name = "Play",
+            strokePaths = listOf("M6 4l14 8-14 8V4Z")
+        )
     }
 
     val Plus: ImageVector by lazy {
-        strokeIcon("Plus", "M12 5v14M5 12h14")
+        svgIcon("Plus", listOf("M12 5v14", "M5 12h14"))
     }
 
     val Search: ImageVector by lazy {
-        strokeIcon("Search", "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0 -14", "M20 20l-3.5-3.5")
+        svgIcon(
+            "Search",
+            listOf(
+                "M11 3a8 8 0 1 0 0 16a8 8 0 1 0 0 -16",
+                "M21 21l-4.35-4.35"
+            )
+        )
     }
 
     val Close: ImageVector by lazy {
-        strokeIcon("Close", "M18 6L6 18M6 6l12 12")
+        svgIcon("Close", listOf("M18 6L6 18", "M6 6l12 12"))
     }
 
     val ChevronDown: ImageVector by lazy {
-        strokeIcon("ChevronDown", "M6 9l6 6 6-6")
+        svgIcon("ChevronDown", listOf("M6 9l6 6 6-6"))
     }
 
     val ChevronUp: ImageVector by lazy {
-        strokeIcon("ChevronUp", "M18 15l-6-6-6 6")
+        svgIcon("ChevronUp", listOf("M18 15l-6-6-6 6"))
     }
 
     val Sun: ImageVector by lazy {
-        strokeIcon(
+        svgIcon(
             "Sun",
-            "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0 -8",
-            "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+            listOf(
+                "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0 -8",
+                "M12 2v2",
+                "M12 20v2",
+                "M4.93 4.93l1.41 1.41",
+                "M17.66 17.66l1.41 1.41",
+                "M2 12h2",
+                "M20 12h2",
+                "M6.34 17.66l-1.41 1.41",
+                "M19.07 4.93l-1.41 1.41"
+            )
         )
     }
 
     val Moon: ImageVector by lazy {
-        strokeIcon("Moon", "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z")
+        svgIcon("Moon", listOf("M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"))
     }
 
+    /** Crisp Lucide contrast icon for Auto System Theme */
     val AutoTheme: ImageVector by lazy {
-        strokeIcon("AutoTheme", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0 -18", "M12 3v18M12 8l5-2.5M12 12l6.5-3M12 16l5-2.5")
+        svgIcon(
+            "AutoTheme",
+            strokePaths = listOf("M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0 -20"),
+            fillPaths = listOf("M12 18a6 6 0 0 0 0-12v12Z")
+        )
     }
 
     val Info: ImageVector by lazy {
-        strokeIcon("Info", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0 -18", "M12 16v-4M12 8h.01")
+        svgIcon(
+            "Info",
+            strokePaths = listOf(
+                "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0 -20",
+                "M12 16v-4"
+            ),
+            fillPaths = listOf(dot(12f, 8.2f, 1.05f))
+        )
     }
 
     val Bolt: ImageVector by lazy {
-        strokeIcon("Bolt", "M13 2L4 14h7l-1 8 9-12h-7l1-8Z")
+        svgIcon(
+            "Bolt",
+            listOf("M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14Z")
+        )
     }
 
     val Sparkles: ImageVector by lazy {
-        strokeIcon(
+        svgIcon(
             "Sparkles",
-            "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z",
-            "M19 16v4M17 18h4"
+            listOf(
+                "M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0Z",
+                "M20 3v4",
+                "M22 5h-4"
+            )
         )
     }
 
     val EyeOff: ImageVector by lazy {
-        strokeIcon(
+        svgIcon(
             "EyeOff",
-            "M10.6 10.6a2 2 0 0 0 2.8 2.8",
-            "M9.9 5.2A9.5 9.5 0 0 1 12 5c5 0 8.5 4.5 9.5 7-.4 1-1.3 2.5-2.7 3.8M6.6 6.6C4.4 8 3 10.2 2.5 12c1 2.5 4.5 7 9.5 7 1.6 0 3-.4 4.2-1",
-            "M3 3l18 18"
+            listOf(
+                "M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49",
+                "M14.084 14.158a3 3 0 0 1-4.242-4.242",
+                "M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143",
+                "M2 2l20 20"
+            )
         )
     }
 
+    /** Crisp RAM/Cache cleaner icon (Lucide brush-cleaning) */
     val Broom: ImageVector by lazy {
-        strokeIcon(
+        svgIcon(
             "Broom",
-            "M19 3l-7 7",
-            "M5 19l4-4M10 9l5 5-6 7H4v-5l6-7Z"
+            listOf(
+                "M16 22l-1-4",
+                "M19 13.99a1 1 0 0 0 1-1V12a2 2 0 0 0-2-2h-3a1 1 0 0 1-1-1V4a2 2 0 0 0-4 0v5a1 1 0 0 1-1 1H6a2 2 0 0 0-2 2v.99a1 1 0 0 0 1 1",
+                "M5 14h14l1.973 6.767A1 1 0 0 1 20 22H4a1 1 0 0 1-.973-1.233Z",
+                "M8 22l1-4"
+            )
+        )
+    }
+
+    /** Crisp Snowflake icon for Frozen Apps */
+    val Snowflake: ImageVector by lazy {
+        svgIcon(
+            "Snowflake",
+            listOf(
+                "M12 2v20",
+                "M2 12h20",
+                "M20 16l-4-4 4-4",
+                "M4 8l4 4-4 4",
+                "M16 4l-4 4-4-4",
+                "M8 20l4-4 4 4"
+            )
+        )
+    }
+
+    /** Crisp Timer icon for "Buka 5 Menit" */
+    val Timer: ImageVector by lazy {
+        svgIcon(
+            "Timer",
+            listOf(
+                "M10 2h4",
+                "M12 14l3-3",
+                "M12 6a8 8 0 1 0 0 16a8 8 0 1 0 0 -16"
+            )
         )
     }
 
     val BellRing: ImageVector by lazy {
-        strokeIcon(
+        svgIcon(
             "BellRing",
-            "M6 15h12l-1.5-2.5V9a4.5 4.5 0 0 0-9 0v3.5L6 15Z",
-            "M10 18a2 2 0 0 0 4 0",
-            "M4 8a8 8 0 0 1 2-3.5M20 8a8 8 0 0 0-2-3.5"
+            listOf(
+                "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9",
+                "M10.3 21a1.94 1.94 0 0 0 3.4 0",
+                "M4 2C2.8 3.7 2 5.7 2 8",
+                "M22 8c0-2.3-.8-4.3-2-6"
+            )
         )
     }
 
     val Terminal: ImageVector by lazy {
-        strokeIcon("Terminal", "M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z", "M7 10l3 2.5L7 15M12 15h5")
+        svgIcon(
+            "Terminal",
+            listOf(
+                "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
+                "M7 9l3 3-3 3",
+                "M12 15h5"
+            )
+        )
     }
 
     val Trash: ImageVector by lazy {
-        strokeIcon("Trash", "M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3")
+        svgIcon(
+            "Trash",
+            listOf(
+                "M3 6h18",
+                "M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6",
+                "M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2",
+                "M10 11v6",
+                "M14 11v6"
+            )
+        )
     }
 
     val Unlink: ImageVector by lazy {
-        strokeIcon("Unlink", "M10 14l-2 2a3 3 0 0 1-4.2-4.2l2-2M14 10l2-2a3 3 0 0 1 4.2 4.2l-2 2M4 4l16 16")
+        svgIcon(
+            "Unlink",
+            listOf(
+                "M18.84 12.25l1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71",
+                "M5.17 11.75l-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71",
+                "M8 2v3",
+                "M2 8h3",
+                "M16 19v3",
+                "M19 16h3"
+            )
+        )
     }
 
     val Refresh: ImageVector by lazy {
-        strokeIcon("Refresh", "M20 11a8 8 0 0 0-14.9-4M4 4v4h4M4 13a8 8 0 0 0 14.9 4M20 20v-4h-4")
+        svgIcon(
+            "Refresh",
+            listOf(
+                "M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8",
+                "M3 3v5h5",
+                "M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16",
+                "M16 16h5v5"
+            )
+        )
     }
 
     val Heart: ImageVector by lazy {
-        strokeIcon("Heart", "M12 20s-7.5-4.8-9-9.5C1.8 7 4.2 4 7.5 4c2 0 3.5 1 4.5 2.5C13 5 14.5 4 16.5 4c3.3 0 5.7 3 4.5 6.5C19.5 15.2 12 20 12 20Z")
+        svgIcon(
+            "Heart",
+            listOf("M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z")
+        )
     }
 
     val User: ImageVector by lazy {
-        strokeIcon("User", "M12 5a4 4 0 1 0 0 8a4 4 0 1 0 0 -8", "M5 20a7 7 0 0 1 14 0")
+        svgIcon(
+            "User",
+            listOf(
+                "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2",
+                "M12 3a4 4 0 1 0 0 8a4 4 0 1 0 0 -8"
+            )
+        )
     }
 
     val Instagram: ImageVector by lazy {
-        strokeIcon(
+        svgIcon(
             "Instagram",
-            "M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Z",
-            "M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0 -7",
-            "M17.2 6.8h.01"
+            strokePaths = listOf(
+                "M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5Z",
+                "M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37Z"
+            ),
+            fillPaths = listOf(dot(17.5f, 6.5f, 1.0f))
         )
     }
 
     val ExternalLink: ImageVector by lazy {
-        strokeIcon("ExternalLink", "M14 4h6v6M10 14L20 4M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5")
+        svgIcon(
+            "ExternalLink",
+            listOf(
+                "M15 3h6v6",
+                "M10 14L21 3",
+                "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"
+            )
+        )
     }
 
     val Download: ImageVector by lazy {
-        strokeIcon("Download", "M12 4v12M7 11l5 5 5-5M4 20h16")
+        svgIcon(
+            "Download",
+            listOf(
+                "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4",
+                "M7 10l5 5 5-5",
+                "M12 15V3"
+            )
+        )
     }
 
     val Update: ImageVector by lazy {
-        strokeIcon("Update", "M12 3v9M8 8l4 4 4-4M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3")
+        svgIcon(
+            "Update",
+            listOf(
+                "M12 3v12",
+                "M7 10l5 5 5-5",
+                "M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"
+            )
+        )
     }
 
     val Check: ImageVector by lazy {
-        strokeIcon("Check", "M5 13l4 4L19 7")
+        svgIcon("Check", listOf("M20 6L9 17l-5-5"))
     }
 
     val Gauge: ImageVector by lazy { Fps }

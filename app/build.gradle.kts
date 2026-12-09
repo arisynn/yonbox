@@ -15,8 +15,8 @@ android {
         applicationId = "id.yonbox.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.1.0-beta.5"
+        versionCode = 15
+        versionName = "0.1.0-beta.6"
 
         buildConfigField("String", "GITHUB_OWNER", "\"arisynn\"")
         buildConfigField("String", "GITHUB_REPO", "\"yonbox\"")
@@ -124,6 +124,7 @@ dependencies {
     implementation(libs.libadb.android)
     implementation(libs.conscrypt.android)
     implementation(libs.bouncycastle.bcpkix)
+    implementation(libs.hiddenapibypass)
 
     testImplementation(libs.junit)
 }

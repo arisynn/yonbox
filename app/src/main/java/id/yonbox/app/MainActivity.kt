@@ -64,6 +64,7 @@ import id.yonbox.app.ui.YonboxViewModel
 import id.yonbox.app.ui.components.YonboxAnimatedLogo
 import id.yonbox.app.ui.components.YonboxIcons
 import id.yonbox.app.ui.components.YonboxLoadingIndicator
+import id.yonbox.app.ui.components.YonboxWordmark
 import id.yonbox.app.ui.screens.AboutSheetContent
 import id.yonbox.app.ui.screens.ConnectionScreen
 import id.yonbox.app.ui.screens.ForceUpdateScreen
@@ -185,12 +186,8 @@ private fun YonboxRoot(vm: YonboxViewModel) {
                         isActive = activeBackend != ActiveBackend.NONE
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Yonbox",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f)
-                    )
+                    YonboxWordmark(height = 20.dp)
+                    Spacer(modifier = Modifier.weight(1f))
 
                     val connected = activeBackend != ActiveBackend.NONE
                     Surface(

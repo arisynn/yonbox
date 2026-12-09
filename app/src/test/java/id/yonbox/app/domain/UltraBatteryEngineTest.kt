@@ -18,25 +18,47 @@ class UltraBatteryEngineTest {
     )
 
     @Test
-    fun filterFreezeTargetsProtectsEssentialsAndUserWhitelist() {
+    fun filterFreezeTargetsRespectsOnlyCoreSafetyAndManualUserSelection() {
         val installed = listOf(
-            "com.whatsapp",
             "id.yonbox.app",
             "moe.shizuku.privileged.api",
+            "com.whatsapp",
             "com.spotify.music",
             "com.instagram.android",
             "com.facebook.katana",
             "com.shopee.id",
             "com.custom.keep"
         )
-        val targets = UltraBatteryEngine.filterFreezeTargets(installed, setOf("com.custom.keep"))
-        assertFalse(targets.contains("com.whatsapp"))
+        // User manually selects only WhatsApp and com.custom.keep
+        val targets = UltraBatteryEngine.filterFreezeTargets(
+            installed,
+            setOf("com.whatsapp", "com.custom.keep")
+        )
+        // Core safety + manual picks stay active
         assertFalse(targets.contains("id.yonbox.app"))
-        assertFalse(targets.contains("com.spotify.music"))
-        assertFalse(targets.contains("com.instagram.android"))
+        assertFalse(targets.contains("moe.shizuku.privileged.api"))
+        assertFalse(targets.contains("com.whatsapp"))
         assertFalse(targets.contains("com.custom.keep"))
+        // Everything else (even Spotify/Instagram if not chosen!) is frozen
+        assertTrue(targets.contains("com.spotify.music"))
+        assertTrue(targets.contains("com.instagram.android"))
         assertTrue(targets.contains("com.facebook.katana"))
         assertTrue(targets.contains("com.shopee.id"))
+    }
+
+    @Test
+    fun freezeAndRefreezeCommandsInvokeSuspendAppHelperWithPmFallback() {
+        val freezeCmd = UltraBatteryEngine.buildFreezePackagesCommand(
+            listOf("com.shopee.id", "com.facebook.katana")
+        )
+        assertTrue(freezeCmd.contains("id.yonbox.app.shell.SuspendAppHelper suspend com.shopee.id com.facebook.katana"))
+        assertTrue(freezeCmd.contains("pm suspend --user 0 com.shopee.id com.facebook.katana"))
+        assertTrue(freezeCmd.contains("RUN_ANY_IN_BACKGROUND ignore"))
+
+        val refreezeCmd = UltraBatteryEngine.buildRefreezeSinglePackageCommand("com.shopee.id")
+        assertTrue(refreezeCmd.contains("SuspendAppHelper suspend com.shopee.id"))
+        assertTrue(refreezeCmd.contains("pm suspend --user 0 com.shopee.id"))
+        assertTrue(refreezeCmd.contains("REFROZEN:com.shopee.id"))
     }
 
     @Test
@@ -56,7 +78,7 @@ class UltraBatteryEngineTest {
     }
 
     @Test
-    fun activateAndRestoreCommandsRespectBluetoothAndNeverChangeWmSize() {
+    fun activateAndRestoreCommandsRespectBluetoothTempUnlockedAndNeverChangeWmSize() {
         val opts = UltraBatteryOptions(
             layerDisplayHaptic = true,
             layerSaverAndDoze = true,
@@ -76,10 +98,11 @@ class UltraBatteryEngineTest {
             options = opts,
             settingsBackup = mapOf("PREV_PEAK_HZ" to "120", "PREV_LOW_POWER" to "0", "PREV_BT_ON" to "1"),
             frozenPackages = listOf("com.facebook.katana"),
-            restrictedSocialPackages = listOf("com.instagram.android")
+            keptPackages = listOf("com.whatsapp"),
+            tempUnlockedUntilMs = mapOf("com.instagram.android" to 999_999L)
         )
         val restoreCmd = UltraBatteryEngine.buildRestoreAllCommand(snapshot, xiaomiCaps)
-        assertTrue(restoreCmd.contains("pm unsuspend --user 0 com.facebook.katana"))
+        assertTrue(restoreCmd.contains("pm unsuspend --user 0 com.facebook.katana com.instagram.android"))
         assertTrue(restoreCmd.contains("settings put system peak_refresh_rate '120'"))
         assertTrue(restoreCmd.contains("svc bluetooth enable"))
     }

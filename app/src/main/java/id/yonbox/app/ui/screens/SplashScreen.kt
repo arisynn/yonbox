@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.yonbox.app.BuildConfig
 import id.yonbox.app.ui.components.YonboxBrandPaths
+import id.yonbox.app.ui.components.YonboxWordmark
 import id.yonbox.app.ui.theme.YonboxColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -255,21 +256,15 @@ fun YonboxSplashScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             val wm = wordmarkAnim.value
-            Text(
-                text = "YONBOX",
-                fontSize = 24.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = (11f - 6.5f * wm).sp,
-                color = bodyColor,
-                modifier = Modifier
-                    .offset(y = ((1f - wm) * 10f).dp)
-                    .alpha(wm.coerceIn(0f, 1f))
+            YonboxWordmark(
+                height = 34.dp,
+                revealProgress = wm.coerceIn(0f, 1f)
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             Box(
                 modifier = Modifier

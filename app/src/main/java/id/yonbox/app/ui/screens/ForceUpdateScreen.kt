@@ -39,7 +39,7 @@ import id.yonbox.app.BuildConfig
 import id.yonbox.app.ui.UpdateUiState
 import id.yonbox.app.ui.components.YonboxAnimatedLogo
 import id.yonbox.app.ui.components.YonboxIcons
-import id.yonbox.app.ui.components.YonboxLoadingIndicator
+import id.yonbox.app.ui.components.YonboxWordmark
 import java.util.Locale
 
 @Composable
@@ -70,7 +70,9 @@ fun ForceUpdateScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             YonboxAnimatedLogo(size = 84.dp, isActive = true, showContainerBg = true)
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+            YonboxWordmark(height = 24.dp)
+            Spacer(modifier = Modifier.height(14.dp))
 
             Text(
                 text = "Pembaruan Wajib",

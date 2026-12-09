@@ -9,6 +9,7 @@ import id.yonbox.app.data.DeviceCapabilities
 import id.yonbox.app.data.ProfileRepository
 import id.yonbox.app.domain.SmartModeEngine
 import id.yonbox.app.domain.ToolboxController
+import id.yonbox.app.service.UltraBatteryWatcherService
 import id.yonbox.app.shell.HybridCommandExecutor
 import id.yonbox.app.shell.ShizukuExecutor
 import id.yonbox.app.shell.WirelessAdbExecutor
@@ -50,6 +51,9 @@ class YonboxApp : Application() {
             capabilities = caps
         )
         shizukuExecutor.startListening()
+        if (repository.ultraBattery.value.active) {
+            UltraBatteryWatcherService.start(this)
+        }
     }
 
     private fun queryTotalRamGb(): Float {

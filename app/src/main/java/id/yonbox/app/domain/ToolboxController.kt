@@ -10,6 +10,7 @@ import id.yonbox.app.data.FpsTarget
 import id.yonbox.app.data.ProfileRepository
 import id.yonbox.app.data.SmartProfileMode
 import id.yonbox.app.service.SessionNotificationHelper
+import id.yonbox.app.service.UltraBatteryWatcherService
 import id.yonbox.app.shell.ExecResult
 import id.yonbox.app.shell.HybridCommandExecutor
 import kotlinx.coroutines.Dispatchers
@@ -176,12 +177,17 @@ class ToolboxController(
         return res.toOutcome("Sistem dipulihkan ke normal (Hz adaptif, animasi 1×, DND off).")
     }
 
-    // === HEMAT BATERAI ULTRA PRO MAX (100% Reversible with Auto-Backup) ===
+    // === HEMAT BATERAI ULTRA (100% Manual App Selection + "Buka 5 Menit" Auto Re-Freeze) ===
 
-    suspend fun activateUltraBattery(options: UltraBatteryOptions): ActionOutcome {
+    suspend fun activateUltraBattery(
+        options: UltraBatteryOptions,
+        userKeepPackages: Set<String>
+    ): ActionOutcome {
         if (repository.ultraBattery.value.active) {
-            return ActionOutcome(true, "Hemat Ultra Pro Max sudah aktif.")
+            return ActionOutcome(true, "Hemat Baterai Ultra sudah aktif.")
         }
+
+        repository.setUltraKeepPackages(userKeepPackages)
 
         // 1. Snapshot current system settings
         val bakRes = executor.exec(UltraBatteryEngine.buildBackupSettingsCommand())
@@ -190,27 +196,24 @@ class ToolboxController(
         }
         val settingsBackup = UltraBatteryEngine.parseBackupOutput(bakRes.output)
 
-        // 2. Discover 3rd-party packages to freeze (respecting essentials + user whitelist)
+        // 2. Discover 3rd-party packages to freeze (keeping ONLY core safety + user's chosen apps)
         val frozenTargets = if (options.layerFreezeApps) {
             val listRes = executor.exec(UltraBatteryEngine.buildListThirdPartyPackagesCommand())
             if (listRes.isSuccess) {
                 val allThirdParty = listRes.output.lines().map { it.trim() }.filter { it.isNotEmpty() }
-                UltraBatteryEngine.filterFreezeTargets(allThirdParty, repository.whitelist.value)
+                UltraBatteryEngine.filterFreezeTargets(allThirdParty, userKeepPackages)
             } else emptyList()
         } else emptyList()
 
-        val socialTargets = if (options.restrictSocialBackground) {
-            UltraBatteryEngine.SOCIAL_RESTRICT_PACKAGES
-        } else emptyList()
-
-        // Save snapshot BEFORE applying destructive/freeze changes so recovery is always possible
+        // Save snapshot BEFORE applying changes so recovery is always guaranteed
         val snapshot = UltraBatterySnapshot(
             active = true,
             activatedAtMs = System.currentTimeMillis(),
             options = options,
             settingsBackup = settingsBackup,
             frozenPackages = frozenTargets,
-            restrictedSocialPackages = socialTargets
+            keptPackages = userKeepPackages.sorted(),
+            tempUnlockedUntilMs = emptyMap()
         )
         repository.saveUltraBatterySnapshot(snapshot)
 
@@ -220,31 +223,101 @@ class ToolboxController(
             return ActionOutcome(false, layerRes.output.ifBlank { "Gagal menerapkan layer Hemat Ultra." })
         }
 
-        // 4. Freeze non-whitelisted apps & restrict social background
-        if (frozenTargets.isNotEmpty() || socialTargets.isNotEmpty()) {
-            executor.exec(UltraBatteryEngine.buildFreezePackagesCommand(frozenTargets, socialTargets))
+        // 4. Freeze apps with native "Buka 5 Menit" dialog
+        if (frozenTargets.isNotEmpty()) {
+            executor.exec(UltraBatteryEngine.buildFreezePackagesCommand(frozenTargets))
         }
 
-        SessionNotificationHelper.showActiveSession(
-            appContext,
-            "Hemat Ultra Pro Max",
-            null,
-            "60Hz · Doze",
-            "${frozenTargets.size} app beku"
+        // 5. Start UltraBatteryWatcherService to handle "Buka 5 Menit" & auto re-freeze
+        SessionNotificationHelper.dismiss(appContext)
+        UltraBatteryWatcherService.start(appContext)
+
+        return ActionOutcome(
+            true,
+            "Hemat Baterai Ultra aktif! ${frozenTargets.size} app dibekukan, ${userKeepPackages.size} app tetap aktif."
         )
-        return ActionOutcome(true, "Hemat Ultra Pro Max aktif! (${frozenTargets.size} app dibekukan, 100% bisa dipulihkan).")
     }
 
-    suspend fun allowSingleFrozenApp(packageName: String, launchAfter: Boolean = true): ActionOutcome {
+    /**
+     * Triggered from Yonbox UI ("Buka 5 Menit"): unsuspends, starts 5-minute countdown, and launches app.
+     */
+    suspend fun tempUnlockFrozenAppFiveMinutes(packageName: String, launchAfter: Boolean = true): ActionOutcome {
         val current = repository.ultraBattery.value
         val res = executor.exec(UltraBatteryEngine.buildAllowSinglePackageCommand(packageName))
         if (!res.isSuccess) {
-            return ActionOutcome(false, res.output.ifBlank { "Gagal membuka app darurat." })
+            return ActionOutcome(false, res.output.ifBlank { "Gagal membuka app sementara." })
         }
-        val updated = current.copy(frozenPackages = current.frozenPackages.filterNot { it == packageName })
+        val deadline = System.currentTimeMillis() + UltraBatteryEngine.TEMP_UNLOCK_DURATION_MS
+        val updated = current.copy(
+            frozenPackages = current.frozenPackages.filterNot { it == packageName },
+            tempUnlockedUntilMs = current.tempUnlockedUntilMs + (packageName to deadline)
+        )
+        repository.saveUltraBatterySnapshot(updated)
+        if (current.active) UltraBatteryWatcherService.start(appContext)
+        if (launchAfter) launchPackage(packageName)
+        return ActionOutcome(true, "Dibuka 5 menit — akan otomatis dibekukan lagi.")
+    }
+
+    /**
+     * Triggered by `UltraBatteryWatcherService` when user taps "Buka 5 Menit" directly
+     * on Android's native suspended-app dialog (Android already unsuspended it!).
+     */
+    suspend fun registerExternalFiveMinuteUnlock(packageName: String) {
+        val current = repository.ultraBattery.value
+        if (!current.active) return
+        val deadline = System.currentTimeMillis() + UltraBatteryEngine.TEMP_UNLOCK_DURATION_MS
+        val updated = current.copy(
+            frozenPackages = current.frozenPackages.filterNot { it == packageName },
+            tempUnlockedUntilMs = current.tempUnlockedUntilMs + (packageName to deadline)
+        )
+        repository.saveUltraBatterySnapshot(updated)
+        executor.exec(UltraBatteryEngine.buildRestoreBackgroundOnlyCommand(packageName))
+    }
+
+    suspend fun extendTempUnlockFiveMinutes(packageName: String): ActionOutcome {
+        val current = repository.ultraBattery.value
+        if (!current.active) return ActionOutcome(false, "Hemat Baterai Ultra tidak aktif.")
+        val base = maxOf(System.currentTimeMillis(), current.tempUnlockedUntilMs[packageName] ?: System.currentTimeMillis())
+        val newDeadline = base + UltraBatteryEngine.TEMP_UNLOCK_DURATION_MS
+        repository.saveUltraBatterySnapshot(
+            current.copy(tempUnlockedUntilMs = current.tempUnlockedUntilMs + (packageName to newDeadline))
+        )
+        return ActionOutcome(true, "Diperpanjang +5 menit.")
+    }
+
+    suspend fun refreezeTemporaryApp(packageName: String): ActionOutcome {
+        val current = repository.ultraBattery.value
+        if (!current.active) return ActionOutcome(false, "Hemat Baterai Ultra tidak aktif.")
+        val res = executor.exec(UltraBatteryEngine.buildRefreezeSinglePackageCommand(packageName))
+        if (!res.isSuccess) {
+            return ActionOutcome(false, res.output.ifBlank { "Gagal membekukan kembali app." })
+        }
+        val updated = current.copy(
+            frozenPackages = (current.frozenPackages + packageName).distinct(),
+            tempUnlockedUntilMs = current.tempUnlockedUntilMs - packageName
+        )
+        repository.saveUltraBatterySnapshot(updated)
+        return ActionOutcome(true, "App kembali dibekukan.")
+    }
+
+    /**
+     * Permanently keeps an app active during this Ultra session (also adds it to user's keep list).
+     */
+    suspend fun keepAppActiveDuringUltra(packageName: String, launchAfter: Boolean = true): ActionOutcome {
+        val current = repository.ultraBattery.value
+        val res = executor.exec(UltraBatteryEngine.buildAllowSinglePackageCommand(packageName))
+        if (!res.isSuccess) {
+            return ActionOutcome(false, res.output.ifBlank { "Gagal membuka app." })
+        }
+        repository.addUltraKeepPackage(packageName)
+        val updated = current.copy(
+            frozenPackages = current.frozenPackages.filterNot { it == packageName },
+            tempUnlockedUntilMs = current.tempUnlockedUntilMs - packageName,
+            keptPackages = (current.keptPackages + packageName).distinct().sorted()
+        )
         repository.saveUltraBatterySnapshot(updated)
         if (launchAfter) launchPackage(packageName)
-        return ActionOutcome(true, "App dicairkan & dibuka sementara.")
+        return ActionOutcome(true, "App dipindahkan ke daftar Aktif Terus.")
     }
 
     suspend fun deactivateUltraBattery(): ActionOutcome {
@@ -254,8 +327,9 @@ class ToolboxController(
         if (!res.isSuccess) {
             return ActionOutcome(false, res.output.ifBlank { "Gagal memulihkan Hemat Ultra." })
         }
-        val count = snapshot.frozenPackages.size
+        val count = (snapshot.frozenPackages + snapshot.tempUnlockedUntilMs.keys).distinct().size
         repository.clearUltraBatterySnapshot()
+        UltraBatteryWatcherService.stop(appContext)
         SessionNotificationHelper.dismiss(appContext)
         return ActionOutcome(true, "Hemat Ultra dimatikan! $count app dicairkan & semua setting kembali normal.")
     }

@@ -11,6 +11,7 @@ shizuku = "13.1.5"
 libadb = "3.1.1"
 conscrypt = "2.5.3"
 bouncycastle = "1.81"
+hiddenapibypass = "4.3"
 junit = "4.13.2"
 
 [libraries]
@@ -29,6 +30,7 @@ shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref
 libadb-android = { group = "com.github.MuntashirAkon", name = "libadb-android", version.ref = "libadb" }
 conscrypt-android = { group = "org.conscrypt", name = "conscrypt-android", version.ref = "conscrypt" }
 bouncycastle-bcpkix = { group = "org.bouncycastle", name = "bcpkix-jdk15to18", version.ref = "bouncycastle" }
+hiddenapibypass = { group = "org.lsposed.hiddenapibypass", name = "hiddenapibypass", version.ref = "hiddenapibypass" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]

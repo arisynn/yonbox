@@ -8,7 +8,9 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -63,9 +65,92 @@ object YonboxBrandPaths {
         "M348,16 L346,16 L345,15 L342,15 L341,14 L338,14 L337,13 L332,13 L331,12 L303,12 L302,13 L297,13 L296,14 L293,14 L292,15 L289,15 L288,16 L286,16 L285,17 L280,18 L270,23 L267,23 L266,24 L264,24 L254,29 L252,29 L248,31 L246,33 L243,34 L241,36 L240,36 L238,38 L234,40 L230,44 L229,44 L219,54 L219,55 L215,59 L215,60 L212,63 L211,66 L209,68 L189,78 L186,81 L185,81 L182,84 L181,84 L172,93 L166,105 L166,113 L167,115 L172,120 L174,120 L175,121 L184,121 L190,118 L192,119 L188,123 L187,123 L182,127 L178,129 L176,129 L173,131 L171,131 L167,133 L164,133 L166,134 L168,134 L169,135 L174,135 L175,134 L180,134 L182,132 L183,133 L185,133 L186,132 L188,132 L192,130 L199,124 L200,124 L199,124 L195,128 L194,128 L192,130 L188,132 L186,132 L185,133 L183,133 L182,132 L186,130 L197,119 L197,118 L201,114 L202,115 L202,117 L203,114 L205,112 L206,109 L208,107 L210,103 L212,101 L213,102 L212,105 L213,104 L214,101 L216,99 L218,95 L221,92 L223,88 L226,85 L226,84 L229,81 L229,80 L239,70 L239,69 L241,68 L251,58 L252,58 L256,54 L257,54 L260,51 L261,51 L266,47 L278,41 L282,38 L284,38 L289,35 L291,36 L289,38 L284,40 L282,42 L281,42 L279,44 L275,46 L271,50 L270,50 L266,54 L265,54 L259,60 L263,56 L264,56 L272,49 L273,49 L281,43 L286,41 L288,39 L296,35 L298,35 L301,33 L303,33 L309,30 L312,30 L313,29 L316,29 L317,28 L320,28 L321,27 L327,27 L328,26 L336,26 L336,25 L330,25 L329,24 L312,24 L311,23 L312,22 L315,22 L316,21 L321,21 L322,20 L339,20 L341,21 L344,18 Z " +
         "M340,27 L340,28 L336,33 L335,36 L333,38 L327,50 L327,52 L324,58 L324,60 L322,64 L322,67 L320,71 L320,75 L325,75 L326,74 L337,74 L338,75 L348,75 L349,68 L350,67 L350,65 L351,64 L352,59 L354,56 L355,51 L359,43 L361,41 L362,38 L364,36 L366,32 L371,27 L371,26 L378,20 L384,17 L386,17 L387,16 L396,16 L397,17 L402,18 L405,20 L404,21 L396,21 L395,22 L391,22 L390,23 L388,23 L386,25 L379,25 L376,27 L381,27 L382,28 L387,28 L388,29 L395,30 L396,31 L401,32 L404,34 L406,34 L414,38 L416,40 L420,42 L423,45 L423,48 L424,49 L424,58 L423,59 L423,61 L422,62 L422,64 L421,66 L416,72 L416,73 L404,85 L403,85 L400,88 L394,91 L392,93 L388,95 L386,95 L386,96 L400,89 L402,87 L406,85 L414,78 L414,77 L418,73 L419,70 L421,68 L423,64 L423,62 L424,61 L424,58 L425,57 L425,49 L424,48 L426,47 L427,49 L428,49 L445,66 L445,67 L449,71 L449,72 L453,77 L454,80 L456,82 L458,87 L460,89 L463,95 L463,97 L465,100 L465,102 L466,103 L466,106 L467,107 L467,123 L466,124 L466,126 L465,127 L465,129 L464,131 L460,136 L461,136 L466,131 L467,128 L469,126 L471,122 L472,123 L471,128 L471,126 L472,125 L472,120 L473,119 L473,115 L476,112 L478,108 L478,105 L479,104 L479,92 L478,91 L478,88 L476,85 L476,83 L473,77 L471,75 L469,71 L466,68 L466,67 L454,55 L453,55 L449,51 L443,48 L441,46 L438,39 L430,30 L429,30 L427,28 L419,24 L417,24 L416,23 L413,23 L412,22 L409,22 L404,17 L403,17 L399,14 L397,14 L391,11 L387,11 L386,10 L381,10 L380,9 L372,9 L371,10 L366,10 L365,11 L362,11 L359,13 L357,13 L353,15 L351,17 L350,17 Z"
 
+    // Exact parsed official Yonbox SVG wordmark paths from `Yonbox_SVG_Assets/logo/wordmark-dark.svg`
+    // Native bounding box: x=[15..878] (w=863), y=[19..183] (h=164)
+    const val WORD_Y =
+        "M40,183 L100,136 L119,88 L195,19 L150,19 L102,63 L95,57 L64,19 L15,19 L23,24 L38,38 L41,43 L66,73 L77,88 L86,96 L85,97 L78,97 L77,98 L77,100 L73,107 L68,121 L64,128 L61,137 L57,144 L57,146 L53,153 L53,155 Z"
+
+    const val WORD_O1 =
+        "M288,69 L269,46 L265,43 L193,43 L190,44 L152,75 L151,81 L146,93 L135,128 L152,149 L155,151 L232,150 L270,123 Z " +
+        "M168,120 L182,77 L186,73 L191,70 L254,70 L256,72 L256,75 L242,117 L237,121 L169,121 Z"
+
+    const val WORD_N =
+        "M433,43 L392,43 L399,53 L400,57 L383,108 L381,111 L356,70 L336,44 L307,44 L292,89 L292,92 L272,150 L275,151 L316,150 L310,143 L307,137 L319,102 L319,99 L322,90 L324,87 L326,88 L347,124 L364,147 L369,150 L399,150 L419,90 L419,87 L421,84 L421,81 L428,62 L428,59 L433,46 Z"
+
+    const val WORD_B =
+        "M410,150 L510,150 L541,126 L546,109 L535,96 L549,87 L552,84 L556,72 L555,66 L538,45 L533,43 L445,43 L429,91 L429,94 L423,110 L423,113 L412,144 L412,147 Z " +
+        "M448,125 L452,111 L455,107 L456,108 L458,107 L509,107 L511,108 L516,114 L515,118 L505,126 L449,126 Z " +
+        "M461,84 L462,77 L466,67 L520,67 L525,74 L525,76 L514,85 L462,85 Z"
+
+    const val WORD_O2 =
+        "M601,43 L568,69 L557,102 L557,105 L549,127 L568,150 L647,150 L673,130 L681,125 L685,121 L695,91 L695,88 L699,78 L701,69 L680,44 L678,43 Z " +
+        "M582,120 L587,105 L587,102 L595,80 L595,77 L604,70 L667,70 L670,73 L660,102 L660,105 L656,117 L654,119 L650,121 L583,121 Z"
+
+    const val WORD_X =
+        "M701 42 L740 42 L765 67 L823 23 L878 23 L712 151 L650 170 L741 92 Z " +
+        "M786 98 L849 156 L790 153 L762 119 Z"
+
     fun parseEvenOdd(d: String): Path {
         return PathParser().parsePathString(d).toPath().apply {
             fillType = PathFillType.EvenOdd
+        }
+    }
+}
+
+/**
+ * Official SVG Wordmark ("YONBOX") rendered directly from `logo/wordmark-dark.svg`.
+ * Supports smooth staggered per-letter reveal via [revealProgress] (0f..1f).
+ */
+@Composable
+fun YonboxWordmark(
+    modifier: Modifier = Modifier,
+    height: Dp = 22.dp,
+    revealProgress: Float = 1f
+) {
+    val isDark = MaterialTheme.colorScheme.background.red < 0.5f
+    val bodyColor = if (isDark) YonboxColors.OffWhite else YonboxColors.DeepNavy
+    val mintColor = if (isDark) YonboxColors.Mint else YonboxColors.LightAccent
+
+    val letters = remember {
+        listOf(
+            YonboxBrandPaths.parseEvenOdd(YonboxBrandPaths.WORD_Y) to false,
+            YonboxBrandPaths.parseEvenOdd(YonboxBrandPaths.WORD_O1) to false,
+            YonboxBrandPaths.parseEvenOdd(YonboxBrandPaths.WORD_N) to false,
+            YonboxBrandPaths.parseEvenOdd(YonboxBrandPaths.WORD_B) to false,
+            YonboxBrandPaths.parseEvenOdd(YonboxBrandPaths.WORD_O2) to false,
+            YonboxBrandPaths.parseEvenOdd(YonboxBrandPaths.WORD_X) to true
+        )
+    }
+
+    // Native wordmark aspect ratio: width 868 / height 168 ≈ 5.1667
+    val computedWidth = height * 5.17f
+
+    Canvas(
+        modifier = modifier
+            .width(computedWidth)
+            .height(height)
+    ) {
+        val sx = size.width / 868f
+        val sy = size.height / 168f
+        val s = minOf(sx, sy)
+        val ox = (size.width - 868f * s) / 2f - 13f * s
+        val oy = (size.height - 168f * s) / 2f - 17f * s
+
+        letters.forEachIndexed { idx, (path, isAccent) ->
+            // Stagger each letter cleanly across revealProgress 0..1
+            val start = idx * 0.11f
+            val span = 0.45f
+            val p = ((revealProgress - start) / span).coerceIn(0f, 1f)
+            if (p > 0.01f) {
+                val dy = (1f - p) * 24f * s
+                val color = (if (isAccent) mintColor else bodyColor).copy(alpha = p)
+                withTransform({
+                    translate(left = ox, top = oy + dy)
+                    scale(s, s, pivot = Offset.Zero)
+                }) {
+                    drawPath(path = path, color = color)
+                }
+            }
         }
     }
 }
