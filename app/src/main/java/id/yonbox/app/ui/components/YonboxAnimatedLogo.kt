@@ -337,22 +337,24 @@ fun YonboxLoadingIndicator(
     val track = if (isDark) YonboxColors.NeutralWhite.copy(alpha = 0.18f) else YonboxColors.BrandNavy.copy(alpha = 0.12f)
 
     Canvas(modifier = modifier.width(size * 1.9f).height(size * 0.42f)) {
-        val slant = this.size.height * 0.65f
+        val w = this.size.width
+        val h = this.size.height
+        val slant = h * 0.65f
         val path = Path().apply {
             moveTo(slant, 0f)
-            lineTo(this.size.width, 0f)
-            lineTo(this.size.width - slant, this.size.height)
-            lineTo(0f, this.size.height)
+            lineTo(w, 0f)
+            lineTo(w - slant, h)
+            lineTo(0f, h)
             close()
         }
         drawPath(path, color = track)
         clipPath(path) {
-            val fillW = this.size.width * 0.55f
-            val x = sweep * this.size.width
+            val fillW = w * 0.55f
+            val x = sweep * w
             drawRect(
                 color = YonboxColors.BrandBlue,
                 topLeft = Offset(x, 0f),
-                size = Size(fillW, this.size.height)
+                size = Size(fillW, h)
             )
         }
     }
