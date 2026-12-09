@@ -79,6 +79,8 @@ fun AboutSheetContent(vm: YonboxViewModel) {
                 MinimalBadge(text = "v${BuildConfig.VERSION_NAME}", highlighted = true)
                 if (BuildConfig.IS_BETA) {
                     MinimalBadge(text = "Beta")
+                } else {
+                    MinimalBadge(text = "Official", isSuccess = true)
                 }
             }
         }
@@ -119,6 +121,25 @@ fun AboutSheetContent(vm: YonboxViewModel) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Instagram", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("@kryn.yon", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Icon(YonboxIcons.ExternalLink, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { openUrl("mailto:yonbox.assist@outlook.co.id?subject=Yonbox%20Support%20v${BuildConfig.VERSION_NAME}") }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(YonboxIcons.Mail, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Kontak Bantuan", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("yonbox.assist@outlook.co.id", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
                     }
                     Icon(YonboxIcons.ExternalLink, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
