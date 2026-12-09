@@ -182,11 +182,11 @@ private fun YonboxRoot(vm: YonboxViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     YonboxAnimatedLogo(
-                        size = 34.dp,
+                        size = 24.dp,
                         isActive = activeBackend != ActiveBackend.NONE
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    YonboxWordmark(height = 20.dp)
+                    Spacer(modifier = Modifier.width(7.dp))
+                    YonboxWordmark(height = 19.dp)
                     Spacer(modifier = Modifier.weight(1f))
 
                     val connected = activeBackend != ActiveBackend.NONE
