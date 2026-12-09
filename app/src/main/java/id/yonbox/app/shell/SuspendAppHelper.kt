@@ -20,9 +20,9 @@ object SuspendAppHelper {
 
     private const val CALLING_PKG = "com.android.shell"
     private const val BUTTON_ACTION_UNSUSPEND = 1
-    private const val DIALOG_TITLE = "Hemat Baterai Ultra · Yonbox"
+    private const val DIALOG_TITLE = "Dibekukan oleh Yonbox"
     private const val DIALOG_MESSAGE =
-        "%1\$s sedang dibekukan oleh Yonbox untuk menghemat baterai. Ketuk 'Buka 5 Menit' untuk memakai sementara (otomatis beku lagi dalam 5 menit)."
+        "%1\$s sedang dibekukan untuk hemat baterai. Ketuk 'Buka 5 Menit' untuk memakai sebentar."
     private const val DIALOG_BUTTON = "Buka 5 Menit"
 
     @Keep

@@ -49,15 +49,15 @@ object SessionNotificationHelper {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notif_yonbox)
-            .setContentTitle("Yonbox · $titleLabel")
-            .setContentText("Aktif: $scaleLabel · $fpsLabel — tap Selesai Main untuk pulihkan")
+            .setContentTitle(titleLabel)
+            .setContentText("$fpsLabel aktif · Ketuk Selesai untuk pulihkan")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setContentIntent(openIntent)
             .addAction(0, "Adem", coolIntent)
             .addAction(0, "Bersihkan", cleanIntent)
-            .addAction(0, "Selesai Main", restoreIntent)
+            .addAction(0, "Selesai", restoreIntent)
             .build()
 
         runCatching { nm.notify(NOTIFICATION_ID, notification) }

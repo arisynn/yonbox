@@ -93,7 +93,7 @@ class UltraBatteryWatcherService : Service() {
                     serviceScope.launch {
                         app.controller.extendTempUnlockFiveMinutes(pkg)
                         val label = resolveLabel(pkg)
-                        showToast("$label diperpanjang +5 menit.")
+                        showToast("$label +5 menit")
                         updateNotification(app.repository.ultraBattery.value)
                     }
                 }
@@ -104,7 +104,7 @@ class UltraBatteryWatcherService : Service() {
                     serviceScope.launch {
                         val res = app.controller.refreezeTemporaryApp(pkg)
                         val label = resolveLabel(pkg)
-                        showToast(if (res.success) "$label kembali dibekukan." else res.message)
+                        showToast(if (res.success) "$label dibekukan lagi" else res.message)
                         updateNotification(app.repository.ultraBattery.value)
                     }
                 }
@@ -158,7 +158,7 @@ class UltraBatteryWatcherService : Service() {
                     val res = app.controller.refreezeTemporaryApp(pkg)
                     if (res.success) {
                         val label = resolveLabel(pkg)
-                        showToast("$label kembali dibekukan oleh Hemat Baterai Ultra.")
+                        showToast("$label dibekukan lagi")
                     }
                 }
 
@@ -180,7 +180,7 @@ class UltraBatteryWatcherService : Service() {
             if (!snap.active || pkg !in snap.frozenPackages || pkg in snap.tempUnlockedUntilMs) return
             app.controller.registerExternalFiveMinuteUnlock(pkg)
             val label = resolveLabel(pkg)
-            showToast("$label dibuka 5 menit — akan dibekukan lagi otomatis.")
+            showToast("$label dibuka 5 menit")
         } finally {
             synchronized(handlingPackages) {
                 handlingPackages.remove(pkg)
@@ -227,26 +227,25 @@ class UltraBatteryWatcherService : Service() {
             val mins = remSec / 60L
             val secs = remSec % 60L
             val extraCount = (snapshot.tempUnlockedUntilMs.size - 1).coerceAtLeast(0)
-            val extraSuffix = if (extraCount > 0) " (+$extraCount app)" else ""
+            val extraSuffix = if (extraCount > 0) " (+$extraCount)" else ""
 
             builder
-                .setContentTitle("Yonbox · $label$extraSuffix")
-                .setContentText("Buka sementara · sisa ${mins}m ${secs}d sebelum dibekukan lagi")
+                .setContentTitle("$label$extraSuffix dibuka sementara")
+                .setContentText("Sisa ${mins}m ${secs}d · Otomatis dibekukan lagi")
                 .addAction(0, "+5 Menit", serviceActionPendingIntent(ACTION_EXTEND_5M, pkg, 102))
                 .addAction(0, "Bekukan", serviceActionPendingIntent(ACTION_REFREEZE_NOW, pkg, 103))
-                .addAction(0, "Matikan Ultra", deactivateIntent)
+                .addAction(0, "Matikan", deactivateIntent)
         } else {
             val frozenCount = snapshot.frozenPackages.size
-            val keptCount = snapshot.keptPackages.size
             val text = if (frozenCount > 0) {
-                "$frozenCount app dibekukan · $keptCount aktif terus · ketuk app abu-abu untuk Buka 5 Menit"
+                "$frozenCount app dibekukan · Ketuk app abu-abu untuk Buka 5 Menit"
             } else {
-                "Mode Hemat Baterai Ultra aktif · 60Hz & Doze maksimal"
+                "Aktif · 60Hz & hemat daya maksimal"
             }
             builder
-                .setContentTitle("Yonbox · Hemat Baterai Ultra")
+                .setContentTitle("Hemat Baterai Ultra")
                 .setContentText(text)
-                .addAction(0, "Matikan & Pulihkan", deactivateIntent)
+                .addAction(0, "Matikan", deactivateIntent)
         }
 
         return builder.build()

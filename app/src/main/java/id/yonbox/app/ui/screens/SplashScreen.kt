@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.text.font.FontWeight
@@ -44,11 +45,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Choreographed ~4.1s Yonbox Branding Kit v2 Splash Animation:
- *   Act 1 (0.00s - 1.35s): High-speed `Yx` monogram slams in (Y + X + diagonal speed-swoosh sweep + gamepad pop + speed lines)
- *   Act 2 (1.45s - 2.40s): `Yx` splits & expands horizontally into the full `Yonbox` SVG wordmark while `o-n-b-o` unfold from the center gap and twin electric-blue speed streaks fire behind `x`
- *   Act 3 (2.40s - 3.65s): Official slanted electric-blue velocity loading bar charges cleanly below + Creator signature fades in
- *   Act 4 (3.70s - 4.10s): Smooth zoom-fade exit into Permainan
+ * Choreographed ~4.05s Yonbox Branding Kit v2 Splash Animation:
+ *   Act 1 (0.00s - 1.20s): Instant `Yx` arrival (zero blank screen) + diagonal speed-swoosh sweep + gamepad pop
+ *   Act 2 (1.22s - 2.35s): Blue `speed-swoosh` + gamepad ROCKETS OFF TO THE RIGHT with motion-blur velocity trails,
+ *                          triggering a seamless horizontal morph where `Yx` widens into pixel-perfect `Yonbox`
+ *                          (`Y` slides left, `x` slides right & turns Electric Blue, `o-n-b-o` unfold in the wake)
+ *   Act 3 (2.15s - 3.60s): Twin blue speed streaks lock behind `x` + glossy light sheen sweeps across `Yonbox`
+ *                          + official slanted velocity bar & creator signature fade in
+ *   Act 4 (3.65s - 4.05s): Smooth zoom-fade exit straight into Permainan
  */
 @Composable
 fun YonboxSplashScreen(
@@ -76,80 +80,90 @@ fun YonboxSplashScreen(
     val wordSpeed1 = remember { YonboxBrandPaths.parseEvenOdd(YonboxBrandPaths.WORD_SPEED_1) }
     val wordSpeed2 = remember { YonboxBrandPaths.parseEvenOdd(YonboxBrandPaths.WORD_SPEED_2) }
 
-    // Act 1 animatables (Yx assembly)
-    val haloAnim = remember { Animatable(0f) }
+    // Act 1 animatables (start immediately at t=0ms so there is never a blank white flash)
+    val haloAnim = remember { Animatable(0.35f) }
     val introStreaks = remember { Animatable(0f) }
-    val yEnter = remember { Animatable(0f) }
+    val yEnter = remember { Animatable(0.05f) }
     val xEnter = remember { Animatable(0f) }
     val swooshSweep = remember { Animatable(0f) }
-    val gamepadPop = remember { Animatable(0f) }
     val monoSpeedLines = remember { Animatable(0f) }
+    val gamepadPop = remember { Animatable(0f) }
 
-    // Act 2 animatables (Yx -> Yonbox horizontal morph + velocity burst)
+    // Act 2 animatables (blue swoosh rockets right + Yx expands into Yonbox)
+    val swooshLaunch = remember { Animatable(0f) }
     val expandAnim = remember { Animatable(0f) }
-    val morphBurst = remember { Animatable(0f) }
+    val morphWave = remember { Animatable(0f) }
     val wordSpeedAnim = remember { Animatable(0f) }
+    val sheenAnim = remember { Animatable(0f) }
 
-    // Act 3 & 4 animatables (velocity bar + creator + exit)
+    // Act 3 & 4 animatables
     val barReveal = remember { Animatable(0f) }
     val creatorAnim = remember { Animatable(0f) }
     val exitAnim = remember { Animatable(0f) }
 
     val smoothOut = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
-    val velocityEase = remember { CubicBezierEasing(0.16f, 1f, 0.3f, 1f) }
+    val velocityOut = remember { CubicBezierEasing(0.16f, 1f, 0.3f, 1f) }
+    val rocketAccel = remember { CubicBezierEasing(0.35f, 0f, 0.15f, 1f) }
 
     LaunchedEffect(Unit) {
-        // Act 1: Yx high-speed entrance
-        launch { haloAnim.animateTo(1f, tween(850, easing = FastOutSlowInEasing)) }
-        launch { introStreaks.animateTo(1f, tween(950, easing = velocityEase)) }
+        // Act 1: Instant Yx high-speed entrance
+        launch { haloAnim.animateTo(1f, tween(700, easing = FastOutSlowInEasing)) }
+        launch { introStreaks.animateTo(1f, tween(850, easing = velocityOut)) }
         launch {
-            delay(100)
-            yEnter.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow))
+            yEnter.animateTo(1f, spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMedium))
+        }
+        launch {
+            delay(90)
+            xEnter.animateTo(1f, spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMedium))
         }
         launch {
             delay(200)
-            xEnter.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow))
+            swooshSweep.animateTo(1f, tween(560, easing = velocityOut))
         }
         launch {
-            delay(360)
-            swooshSweep.animateTo(1f, tween(600, easing = velocityEase))
-        }
-        launch {
-            delay(540)
+            delay(380)
             monoSpeedLines.animateTo(1f, spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium))
         }
         launch {
-            delay(680)
+            delay(520)
             gamepadPop.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow))
         }
 
-        // Act 2: Yx expands horizontally into Yonbox with velocity burst
+        // Act 2: Blue speed-swoosh launches violently to the RIGHT -> triggers Yx -> Yonbox morph!
         launch {
-            delay(1480)
-            morphBurst.animateTo(1f, tween(780, easing = velocityEase))
+            delay(1240)
+            swooshLaunch.animateTo(1f, tween(680, easing = rocketAccel))
         }
         launch {
-            delay(1520)
-            expandAnim.animateTo(1f, tween(860, easing = smoothOut))
+            delay(1280)
+            morphWave.animateTo(1f, tween(760, easing = velocityOut))
         }
         launch {
-            delay(2040)
-            wordSpeedAnim.animateTo(1f, spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium))
+            delay(1340)
+            expandAnim.animateTo(1f, tween(900, easing = smoothOut))
+        }
+        launch {
+            delay(1960)
+            wordSpeedAnim.animateTo(1f, spring(dampingRatio = 0.64f, stiffness = Spring.StiffnessMedium))
+        }
+        launch {
+            delay(2180)
+            sheenAnim.animateTo(1f, tween(650, easing = smoothOut))
         }
 
-        // Act 3: Velocity bar + creator credit
+        // Act 3: Velocity bar & creator credit
         launch {
-            delay(2320)
+            delay(2300)
             barReveal.animateTo(1f, tween(520, easing = smoothOut))
         }
         launch {
-            delay(2560)
-            creatorAnim.animateTo(1f, tween(650, easing = FastOutSlowInEasing))
+            delay(2520)
+            creatorAnim.animateTo(1f, tween(620, easing = FastOutSlowInEasing))
         }
 
-        // Act 4: Hold & smooth zoom-fade exit (~4.1s total)
-        delay(3680)
-        exitAnim.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
+        // Act 4: Hold & smooth zoom-fade exit (~4.05s total)
+        delay(3650)
+        exitAnim.animateTo(1f, tween(400, easing = FastOutSlowInEasing))
         onFinished()
     }
 
@@ -157,6 +171,7 @@ fun YonboxSplashScreen(
     val letterColor = if (isDark) YonboxColors.NeutralWhite else YonboxColors.BrandNavy
     val blueColor = YonboxColors.BrandBlue
     val brightBlue = Color(0xFF4D8DFF)
+    val iceGlow = if (isDark) Color(0xFF93C5FD) else Color(0xFF3B82F6)
     val mutedColor = if (isDark) Color(0xFF98A7D1) else YonboxColors.Slate
 
     val overallAlpha = (1f - exitAnim.value).coerceIn(0f, 1f)
@@ -177,7 +192,6 @@ fun YonboxSplashScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            // Main Hero Motion Canvas: Yx -> Speed Morph -> Yonbox
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -186,127 +200,124 @@ fun YonboxSplashScreen(
                 val cx = size.width / 2f
                 val cy = size.height / 2f
                 val exp = expandAnim.value.coerceIn(0f, 1f)
+                val launch = swooshLaunch.value.coerceIn(0f, 1f)
 
                 // 1. Ambient Electric-Blue Velocity Aura
-                if (haloAnim.value > 0f) {
-                    val haloRadius = size.width * (0.34f + exp * 0.14f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                blueColor.copy(alpha = (if (isDark) 0.28f else 0.12f) * haloAnim.value),
-                                Color.Transparent
-                            ),
-                            center = Offset(cx, cy),
-                            radius = haloRadius
+                val haloRadius = size.width * (0.34f + exp * 0.14f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            blueColor.copy(alpha = (if (isDark) 0.28f else 0.11f) * haloAnim.value),
+                            Color.Transparent
                         ),
-                        radius = haloRadius,
-                        center = Offset(cx, cy)
-                    )
-                }
+                        center = Offset(cx, cy),
+                        radius = haloRadius
+                    ),
+                    radius = haloRadius,
+                    center = Offset(cx, cy)
+                )
 
-                // 2. Act 1 Diagonal Kinetic Speed Streaks behind Yx
+                // 2. Act 1 Intro Kinetic Speed Streaks
                 val st1 = introStreaks.value
                 if (st1 in 0.01f..0.99f) {
-                    val streakFade = (1f - st1) * (if (isDark) 0.45f else 0.3f)
+                    val streakFade = (1f - st1) * (if (isDark) 0.48f else 0.28f)
                     val streaks = listOf(
-                        Triple(-0.34f, 0.22f, 3.2.dp.toPx()),
-                        Triple(-0.14f, 0.36f, 2.0.dp.toPx()),
-                        Triple(0.10f, 0.28f, 4.0.dp.toPx()),
-                        Triple(0.28f, 0.18f, 2.2.dp.toPx())
+                        Triple(-0.30f, 0.22f, 3.0.dp.toPx()),
+                        Triple(-0.10f, 0.34f, 2.0.dp.toPx()),
+                        Triple(0.12f, 0.26f, 3.6.dp.toPx()),
+                        Triple(0.28f, 0.18f, 2.0.dp.toPx())
                     )
                     streaks.forEachIndexed { idx, (yFrac, lenFrac, thickness) ->
-                        val shift = (-0.55f + st1 * 1.45f) * size.width
+                        val shift = (-0.52f + st1 * 1.42f) * size.width
                         val yPos = cy + yFrac * size.height
                         val len = size.width * lenFrac
-                        val xStart = cx + shift - len / 2f - idx * 14f
-                        val p = Path().apply {
-                            moveTo(xStart + thickness * 2.2f, yPos)
-                            lineTo(xStart + len + thickness * 2.2f, yPos)
-                            lineTo(xStart + len, yPos + thickness)
-                            lineTo(xStart, yPos + thickness)
-                            close()
-                        }
-                        drawPath(
-                            path = p,
+                        val xStart = cx + shift - len / 2f - idx * 12f
+                        drawSlantedStreak(
+                            x = xStart,
+                            y = yPos,
+                            length = len,
+                            thickness = thickness,
                             color = (if (idx % 2 == 0) blueColor else brightBlue).copy(alpha = streakFade)
                         )
                     }
                 }
 
-                // 3. Act 2 Horizontal Velocity Burst Lines as Yx expands into Yonbox
-                val burst = morphBurst.value
-                if (burst in 0.01f..0.99f) {
-                    val burstAlpha = ((1f - burst) * (if (isDark) 0.72f else 0.48f)).coerceIn(0f, 1f)
-                    val lanes = listOf(-46f, -22f, 4f, 28f, 48f)
-                    lanes.forEachIndexed { i, dyPx ->
-                        val dir = if (i % 2 == 0) 1f else -1f
-                        val travel = burst * size.width * 0.52f * dir
-                        val segW = size.width * (0.28f - burst * 0.16f).coerceAtLeast(0.05f)
-                        val h = (if (i == 2) 3.4f else 2.2f).dp.toPx()
-                        val slant = h * 2.6f
-                        val x0 = cx + travel - segW / 2f
-                        val y0 = cy + dyPx.dp.toPx() * 0.55f
-                        val streakPath = Path().apply {
-                            moveTo(x0 + slant, y0)
-                            lineTo(x0 + segW + slant, y0)
-                            lineTo(x0 + segW, y0 + h)
-                            lineTo(x0, y0 + h)
-                            close()
-                        }
-                        drawPath(
-                            path = streakPath,
-                            color = (if (i % 2 == 0) blueColor else brightBlue).copy(alpha = burstAlpha)
+                // 3. Act 2 Horizontal Sonic Shockwave & Velocity Ribbons flying RIGHT in the wake of the blue swoosh
+                val wave = morphWave.value
+                if (wave in 0.01f..0.99f) {
+                    val waveFade = ((1f - wave) * (if (isDark) 0.78f else 0.55f)).coerceIn(0f, 1f)
+                    val lanes = listOf(
+                        Triple(-34f, 0.42f, 2.4f),
+                        Triple(-14f, 0.62f, 3.8f),
+                        Triple(6f, 0.74f, 4.4f),
+                        Triple(24f, 0.52f, 2.8f),
+                        Triple(40f, 0.36f, 2.0f)
+                    )
+                    lanes.forEachIndexed { i, (dyDp, lenFrac, hDp) ->
+                        val travelX = (-0.28f + wave * 1.45f) * size.width
+                        val len = size.width * lenFrac * (1f - wave * 0.35f)
+                        val yPos = cy + dyDp.dp.toPx() * 0.6f
+                        drawSlantedStreak(
+                            x = cx + travelX - len * 0.65f,
+                            y = yPos,
+                            length = len,
+                            thickness = hDp.dp.toPx(),
+                            color = (if (i == 2) iceGlow else if (i % 2 == 0) blueColor else brightBlue)
+                                .copy(alpha = waveFade * (if (i == 2) 1f else 0.78f))
                         )
                     }
                 }
 
-                // === ACT 1 -> ACT 2A: Yx MONOGRAM (splits outward as expandAnim rises) ===
-                val monoTargetW = (size.width * 0.62f).coerceAtMost(245.dp.toPx())
+                // Exact Monogram & Wordmark base transforms
+                val monoTargetW = (size.width * 0.62f).coerceAtMost(242.dp.toPx())
                 val monoScale = monoTargetW / YonboxBrandPaths.MONO_WIDTH
                 val monoOx = cx - (YonboxBrandPaths.MONO_WIDTH * monoScale) / 2f
                 val monoOy = cy - (YonboxBrandPaths.MONO_HEIGHT * monoScale) / 2f
 
-                // Wordmark target scale & origin (used to compute exact morph targets for Y and X!)
                 val wordTargetW = (size.width * 0.94f).coerceAtMost(336.dp.toPx())
                 val wordScale = wordTargetW / YonboxBrandPaths.WORD_WIDTH
                 val wordOx = cx - (YonboxBrandPaths.WORD_WIDTH * wordScale) / 2f
                 val wordOy = cy - (YonboxBrandPaths.WORD_HEIGHT * wordScale) / 2f
 
-                // Distance Y and X travel outward as Yx widens into Yonbox
-                val splitSpread = (wordTargetW - monoTargetW) * 0.56f * exp
+                // Exact distance from Monogram Y/X centers to Wordmark Y/X centers on screen!
+                val monoYCenterScreenX = monoOx + (315f * monoScale)
+                val wordYCenterScreenX = wordOx + (205f * wordScale)
+                val yTravelPx = wordYCenterScreenX - monoYCenterScreenX // glides cleanly LEFT
 
-                // Fade monogram letters seamlessly during morph window (0.12..0.52)
-                val monoLetterAlpha = (1f - ((exp - 0.10f) / 0.40f).coerceIn(0f, 1f))
-                // Swoosh & gamepad dissolve faster into speed burst (0.00..0.34)
-                val monoAccessoryAlpha = (1f - (exp / 0.34f).coerceIn(0f, 1f))
+                val monoXCenterScreenX = monoOx + (632f * monoScale)
+                val wordXCenterScreenX = wordOx + (1415f * wordScale)
+                val xTravelPx = wordXCenterScreenX - monoXCenterScreenX // glides cleanly RIGHT
 
+                // === ACT 1 -> ACT 2A: Yx MONOGRAM ===
+                val monoLetterAlpha = (1f - ((exp - 0.08f) / 0.36f).coerceIn(0f, 1f))
                 if (monoLetterAlpha > 0.01f) {
-                    // Letter Y (enters from top-left, then glides LEFT into Yonbox's Y)
+                    // Monogram Y enters from top-left, then glides directly into Wordmark Y's exact slot
                     val yp = yEnter.value
                     if (yp > 0.01f) {
-                        val enterDx = (1f - yp) * -42.dp.toPx()
-                        val enterDy = (1f - yp) * -18.dp.toPx()
+                        val enterDx = (1f - yp) * -38.dp.toPx()
+                        val enterDy = (1f - yp) * -14.dp.toPx()
                         val yAlpha = yp.coerceIn(0f, 1f) * monoLetterAlpha
+                        val yScaleMorph = 1f - exp * 0.14f
                         withTransform({
-                            translate(left = monoOx + enterDx - splitSpread, top = monoOy + enterDy)
-                            scale(monoScale, monoScale, pivot = Offset.Zero)
+                            translate(left = monoOx + enterDx + yTravelPx * exp, top = monoOy + enterDy)
+                            scale(monoScale * yScaleMorph, monoScale * yScaleMorph, pivot = Offset.Zero)
                             translate(left = YonboxBrandPaths.MONO_OFFSET_X, top = YonboxBrandPaths.MONO_OFFSET_Y)
                         }) {
                             drawPath(monoY, color = letterColor.copy(alpha = yAlpha))
                         }
                     }
 
-                    // Letter X (enters from bottom-right, then glides RIGHT into Yonbox's blue X)
+                    // Monogram X enters from bottom-right, shifts Electric Blue & glides directly into Wordmark X's exact slot
                     val xp = xEnter.value
                     if (xp > 0.01f) {
-                        val enterDx = (1f - xp) * 42.dp.toPx()
-                        val enterDy = (1f - xp) * 18.dp.toPx()
+                        val enterDx = (1f - xp) * 38.dp.toPx()
+                        val enterDy = (1f - xp) * 14.dp.toPx()
                         val xAlpha = xp.coerceIn(0f, 1f) * monoLetterAlpha
-                        // Subtle blue color shift right as X starts moving into Yonbox's blue X!
-                        val xColor = lerpColor(letterColor, blueColor, (exp * 2.2f).coerceIn(0f, 1f))
+                        val xColor = lerpColor(letterColor, blueColor, (exp * 2.4f).coerceIn(0f, 1f))
+                        val xScaleMorph = 1f - exp * 0.14f
                         withTransform({
-                            translate(left = monoOx + enterDx + splitSpread, top = monoOy + enterDy)
-                            scale(monoScale, monoScale, pivot = Offset.Zero)
+                            translate(left = monoOx + enterDx + xTravelPx * exp, top = monoOy + enterDy)
+                            scale(monoScale * xScaleMorph, monoScale * xScaleMorph, pivot = Offset.Zero)
                             translate(left = YonboxBrandPaths.MONO_OFFSET_X, top = YonboxBrandPaths.MONO_OFFSET_Y)
                         }) {
                             drawPath(monoX, color = xColor.copy(alpha = xAlpha))
@@ -314,15 +325,35 @@ fun YonboxSplashScreen(
                     }
                 }
 
-                if (monoAccessoryAlpha > 0.01f) {
-                    // Speed Swoosh diagonal/horizontal reveal sweep
+                // === BLUE SPEED SWOOSH + GAMEPAD + TWIN LINES: ROCKETS OUT TO THE RIGHT! ===
+                val swooshAlpha = (1f - ((launch - 0.55f) / 0.45f).coerceIn(0f, 1f))
+                if (swooshAlpha > 0.01f) {
+                    val rocketDx = launch * size.width * 1.18f
+                    val rocketStretchX = 1f + launch * 0.36f
                     val sw = swooshSweep.value.coerceIn(0f, 1f)
+
+                    // Motion-blur ghost trails behind the launching blue swoosh!
+                    if (launch in 0.04f..0.95f) {
+                        val ghosts = listOf(0.12f to 0.34f, 0.24f to 0.16f)
+                        ghosts.forEach { (lag, gAlpha) ->
+                            val ghostDx = (launch - lag).coerceAtLeast(0f) * size.width * 1.18f
+                            withTransform({
+                                translate(left = monoOx + ghostDx, top = monoOy)
+                                scale(monoScale * rocketStretchX, monoScale, pivot = Offset.Zero)
+                                translate(left = YonboxBrandPaths.MONO_OFFSET_X, top = YonboxBrandPaths.MONO_OFFSET_Y)
+                            }) {
+                                drawPath(monoSwoosh, color = brightBlue.copy(alpha = gAlpha * swooshAlpha))
+                                drawPath(monoLine5, color = brightBlue.copy(alpha = gAlpha * swooshAlpha))
+                                drawPath(monoLine6, color = brightBlue.copy(alpha = gAlpha * swooshAlpha))
+                            }
+                        }
+                    }
+
+                    // Primary Blue Speed Swoosh (sweeps in during Act 1, then rockets right during Act 2)
                     if (sw > 0.01f) {
-                        val liftY = -exp * 22.dp.toPx()
-                        val boostX = exp * 28.dp.toPx()
                         withTransform({
-                            translate(left = monoOx + boostX, top = monoOy + liftY)
-                            scale(monoScale, monoScale, pivot = Offset.Zero)
+                            translate(left = monoOx + rocketDx, top = monoOy)
+                            scale(monoScale * rocketStretchX, monoScale, pivot = Offset.Zero)
                         }) {
                             clipRect(
                                 left = 0f,
@@ -333,20 +364,20 @@ fun YonboxSplashScreen(
                                 withTransform({
                                     translate(left = YonboxBrandPaths.MONO_OFFSET_X, top = YonboxBrandPaths.MONO_OFFSET_Y)
                                 }) {
-                                    drawPath(monoSwoosh, color = blueColor.copy(alpha = monoAccessoryAlpha))
+                                    drawPath(monoSwoosh, color = blueColor.copy(alpha = swooshAlpha))
                                 }
                             }
                         }
                     }
 
-                    // Twin trailing speed lines bottom-left
+                    // Twin trailing speed lines also rocket right with the swoosh
                     val sl = monoSpeedLines.value
                     if (sl > 0.01f) {
-                        val lineDx = (1f - sl) * -36.dp.toPx() - exp * 48.dp.toPx()
-                        val slAlpha = sl.coerceIn(0f, 1f) * monoAccessoryAlpha
+                        val enterLineDx = (1f - sl) * -32.dp.toPx()
+                        val slAlpha = sl.coerceIn(0f, 1f) * swooshAlpha
                         withTransform({
-                            translate(left = monoOx + lineDx, top = monoOy)
-                            scale(monoScale, monoScale, pivot = Offset.Zero)
+                            translate(left = monoOx + enterLineDx + rocketDx * 1.08f, top = monoOy)
+                            scale(monoScale * rocketStretchX, monoScale, pivot = Offset.Zero)
                             translate(left = YonboxBrandPaths.MONO_OFFSET_X, top = YonboxBrandPaths.MONO_OFFSET_Y)
                         }) {
                             drawPath(monoLine5, color = blueColor.copy(alpha = slAlpha))
@@ -354,18 +385,17 @@ fun YonboxSplashScreen(
                         }
                     }
 
-                    // Gamepad pops into the swoosh cradle with snappy spring
+                    // Gamepad pops in cleanly and launches out to the right riding on the swoosh!
                     val gp = gamepadPop.value
                     if (gp > 0.01f) {
-                        val gpAlpha = gp.coerceIn(0f, 1f) * monoAccessoryAlpha
+                        val gpAlpha = gp.coerceIn(0f, 1f) * swooshAlpha
                         val gpScale = 0.45f + 0.55f * gp
-                        val liftY = -exp * 26.dp.toPx()
-                        val pivotX = monoOx + (950f + YonboxBrandPaths.MONO_OFFSET_X) * monoScale
-                        val pivotY = monoOy + (442f + YonboxBrandPaths.MONO_OFFSET_Y) * monoScale + liftY
+                        val pivotX = monoOx + rocketDx + (950f + YonboxBrandPaths.MONO_OFFSET_X) * monoScale * rocketStretchX
+                        val pivotY = monoOy + (442f + YonboxBrandPaths.MONO_OFFSET_Y) * monoScale
                         withTransform({
                             scale(gpScale, gpScale, pivot = Offset(pivotX, pivotY))
-                            translate(left = monoOx, top = monoOy + liftY)
-                            scale(monoScale, monoScale, pivot = Offset.Zero)
+                            translate(left = monoOx + rocketDx, top = monoOy)
+                            scale(monoScale * rocketStretchX, monoScale, pivot = Offset.Zero)
                             translate(left = YonboxBrandPaths.MONO_OFFSET_X, top = YonboxBrandPaths.MONO_OFFSET_Y)
                         }) {
                             drawPath(monoGamepadBody, color = YonboxColors.NeutralWhite.copy(alpha = gpAlpha))
@@ -375,112 +405,171 @@ fun YonboxSplashScreen(
                     }
                 }
 
-                // === ACT 2B: YONBOX SVG WORDMARK EXPANDING OUT OF Yx ===
-                if (exp > 0.14f) {
-                    // Outer anchors Y (left) & X (right) glide from narrow Yx width out to full Yonbox width
-                    val anchorP = ((exp - 0.14f) / 0.54f).coerceIn(0f, 1f)
-                    val anchorPull = (1f - anchorP) * (wordTargetW * 0.16f)
+                // === ACT 2B: YONBOX SVG WORDMARK (100% EXACT SVG KERNING — ZERO OVERLAP!) ===
+                if (exp > 0.12f) {
+                    val anchorP = ((exp - 0.12f) / 0.52f).coerceIn(0f, 1f)
+                    val anchorEase = smoothOut.transform(anchorP)
 
-                    // Left anchor: glyph-Y
-                    withTransform({
-                        translate(left = wordOx + anchorPull, top = wordOy)
-                        scale(wordScale, wordScale, pivot = Offset.Zero)
-                        translate(left = YonboxBrandPaths.WORD_OFFSET_X, top = YonboxBrandPaths.WORD_OFFSET_Y)
-                    }) {
-                        drawPath(wordY, color = letterColor.copy(alpha = anchorP))
-                    }
+                    // Left anchor: `Y` slides smoothly from slightly right (+220 units) into exact slot (0f)
+                    drawWordGlyph(
+                        path = wordY,
+                        rightGroup = false,
+                        wordOx = wordOx,
+                        wordOy = wordOy,
+                        wordScale = wordScale,
+                        offsetXUnits = (1f - anchorEase) * 220f,
+                        popScale = 0.92f + 0.08f * anchorEase,
+                        centerXUnits = 205f,
+                        centerYUnits = 185f,
+                        color = letterColor.copy(alpha = anchorP)
+                    )
 
-                    // Inner letters o - n - b - o unfold smoothly from the center gap!
-                    val o1P = ((exp - 0.28f) / 0.44f).coerceIn(0f, 1f)
-                    val nP = ((exp - 0.34f) / 0.44f).coerceIn(0f, 1f)
-                    val bP = ((exp - 0.38f) / 0.44f).coerceIn(0f, 1f)
-                    val o2P = ((exp - 0.32f) / 0.44f).coerceIn(0f, 1f)
+                    // Middle letters unfold left-to-right in a crisp kinetic wave right behind the racing swoosh!
+                    val o1P = ((exp - 0.22f) / 0.40f).coerceIn(0f, 1f)
+                    val nP = ((exp - 0.30f) / 0.40f).coerceIn(0f, 1f)
+                    val bP = ((exp - 0.38f) / 0.40f).coerceIn(0f, 1f)
+                    val o2P = ((exp - 0.46f) / 0.40f).coerceIn(0f, 1f)
 
                     if (o1P > 0.01f) {
-                        val pullX = (1f - o1P) * 34.dp.toPx()
-                        withTransform({
-                            translate(left = wordOx + pullX, top = wordOy)
-                            scale(wordScale * (0.86f + 0.14f * o1P), wordScale, pivot = Offset(cx - wordOx, 0f))
-                            translate(left = YonboxBrandPaths.WORD_OFFSET_X, top = YonboxBrandPaths.WORD_OFFSET_Y)
-                        }) {
-                            drawPath(wordO1, color = letterColor.copy(alpha = o1P))
-                        }
+                        val e = smoothOut.transform(o1P)
+                        drawWordGlyph(
+                            path = wordO1,
+                            rightGroup = false,
+                            wordOx = wordOx,
+                            wordOy = wordOy,
+                            wordScale = wordScale,
+                            offsetXUnits = (1f - e) * -130f,
+                            popScale = 0.78f + 0.22f * e,
+                            centerXUnits = 402f,
+                            centerYUnits = 205f,
+                            color = letterColor.copy(alpha = o1P)
+                        )
                     }
 
                     if (nP > 0.01f) {
-                        val pullX = (1f - nP) * 14.dp.toPx()
-                        withTransform({
-                            translate(left = wordOx + pullX, top = wordOy)
-                            scale(wordScale * (0.84f + 0.16f * nP), wordScale, pivot = Offset(cx - wordOx, 0f))
-                            translate(left = YonboxBrandPaths.WORD_OFFSET_X, top = YonboxBrandPaths.WORD_OFFSET_Y)
-                        }) {
-                            drawPath(wordN, color = letterColor.copy(alpha = nP))
-                        }
+                        val e = smoothOut.transform(nP)
+                        drawWordGlyph(
+                            path = wordN,
+                            rightGroup = false,
+                            wordOx = wordOx,
+                            wordOy = wordOy,
+                            wordScale = wordScale,
+                            offsetXUnits = (1f - e) * -120f,
+                            popScale = 0.78f + 0.22f * e,
+                            centerXUnits = 655f,
+                            centerYUnits = 205f,
+                            color = letterColor.copy(alpha = nP)
+                        )
                     }
 
                     if (bP > 0.01f) {
-                        val pullX = (1f - bP) * -14.dp.toPx()
-                        withTransform({
-                            translate(left = wordOx + pullX, top = wordOy)
-                            scale(wordScale * (0.84f + 0.16f * bP), wordScale, pivot = Offset(cx - wordOx, 0f))
-                            translate(
-                                left = YonboxBrandPaths.WORD_OFFSET_X + YonboxBrandPaths.WORD_RIGHT_GROUP_DX,
-                                top = YonboxBrandPaths.WORD_OFFSET_Y
-                            )
-                        }) {
-                            drawPath(wordB, color = letterColor.copy(alpha = bP))
-                        }
+                        val e = smoothOut.transform(bP)
+                        drawWordGlyph(
+                            path = wordB,
+                            rightGroup = true,
+                            wordOx = wordOx,
+                            wordOy = wordOy,
+                            wordScale = wordScale,
+                            offsetXUnits = (1f - e) * -110f,
+                            popScale = 0.78f + 0.22f * e,
+                            centerXUnits = 911f,
+                            centerYUnits = 185f,
+                            color = letterColor.copy(alpha = bP)
+                        )
                     }
 
                     if (o2P > 0.01f) {
-                        val pullX = (1f - o2P) * -34.dp.toPx()
-                        withTransform({
-                            translate(left = wordOx + pullX, top = wordOy)
-                            scale(wordScale * (0.86f + 0.14f * o2P), wordScale, pivot = Offset(cx - wordOx, 0f))
-                            translate(
-                                left = YonboxBrandPaths.WORD_OFFSET_X + YonboxBrandPaths.WORD_RIGHT_GROUP_DX,
-                                top = YonboxBrandPaths.WORD_OFFSET_Y
-                            )
-                        }) {
-                            drawPath(wordO2, color = letterColor.copy(alpha = o2P))
-                        }
-                    }
-
-                    // Right anchor: electric-blue glyph-x
-                    withTransform({
-                        translate(left = wordOx - anchorPull, top = wordOy)
-                        scale(wordScale, wordScale, pivot = Offset.Zero)
-                        translate(
-                            left = YonboxBrandPaths.WORD_OFFSET_X + YonboxBrandPaths.WORD_RIGHT_GROUP_DX,
-                            top = YonboxBrandPaths.WORD_OFFSET_Y
+                        val e = smoothOut.transform(o2P)
+                        drawWordGlyph(
+                            path = wordO2,
+                            rightGroup = true,
+                            wordOx = wordOx,
+                            wordOy = wordOy,
+                            wordScale = wordScale,
+                            offsetXUnits = (1f - e) * -100f,
+                            popScale = 0.78f + 0.22f * e,
+                            centerXUnits = 1180f,
+                            centerYUnits = 205f,
+                            color = letterColor.copy(alpha = o2P)
                         )
-                    }) {
-                        drawPath(wordX, color = blueColor.copy(alpha = anchorP))
                     }
 
-                    // Twin electric-blue trailing speed streaks shooting behind `x`
+                    // Right anchor: Electric-Blue `x` glides smoothly from slightly left (-260 units) into exact slot (0f)
+                    drawWordGlyph(
+                        path = wordX,
+                        rightGroup = true,
+                        wordOx = wordOx,
+                        wordOy = wordOy,
+                        wordScale = wordScale,
+                        offsetXUnits = (1f - anchorEase) * -260f,
+                        popScale = 0.92f + 0.08f * anchorEase,
+                        centerXUnits = 1415f,
+                        centerYUnits = 215f,
+                        color = blueColor.copy(alpha = anchorP)
+                    )
+
+                    // Twin trailing speed streaks shoot sharply out behind `x`
                     val wsp = wordSpeedAnim.value
                     if (wsp > 0.01f) {
                         val wspAlpha = wsp.coerceIn(0f, 1f)
-                        val streakDx = (1f - wsp) * -28.dp.toPx()
-                        withTransform({
-                            translate(left = wordOx + streakDx, top = wordOy)
-                            scale(wordScale, wordScale, pivot = Offset.Zero)
-                            translate(
-                                left = YonboxBrandPaths.WORD_OFFSET_X + YonboxBrandPaths.WORD_RIGHT_GROUP_DX,
-                                top = YonboxBrandPaths.WORD_OFFSET_Y
-                            )
-                        }) {
-                            drawPath(wordSpeed1, color = blueColor.copy(alpha = wspAlpha))
-                            drawPath(wordSpeed2, color = blueColor.copy(alpha = wspAlpha))
+                        val streakSlide = (1f - wsp) * -140f
+                        drawWordGlyph(
+                            path = wordSpeed1,
+                            rightGroup = true,
+                            wordOx = wordOx,
+                            wordOy = wordOy,
+                            wordScale = wordScale,
+                            offsetXUnits = streakSlide,
+                            popScale = 1f,
+                            centerXUnits = 1600f,
+                            centerYUnits = 200f,
+                            color = blueColor.copy(alpha = wspAlpha)
+                        )
+                        drawWordGlyph(
+                            path = wordSpeed2,
+                            rightGroup = true,
+                            wordOx = wordOx,
+                            wordOy = wordOy,
+                            wordScale = wordScale,
+                            offsetXUnits = streakSlide * 1.25f,
+                            popScale = 1f,
+                            centerXUnits = 1600f,
+                            centerYUnits = 240f,
+                            color = blueColor.copy(alpha = wspAlpha)
+                        )
+                    }
+
+                    // Act 3 Glossy Electric-Blue Sheen Flash sweeping across completed "Yonbox"
+                    val sh = sheenAnim.value
+                    if (sh in 0.01f..0.99f) {
+                        val sheenX = wordOx - 40.dp.toPx() + sh * (wordTargetW + 80.dp.toPx())
+                        val sheenW = 46.dp.toPx()
+                        val sheenH = YonboxBrandPaths.WORD_HEIGHT * wordScale * 1.15f
+                        val sheenTop = cy - sheenH / 2f
+                        val sheenAlpha = (kotlin.math.sin(sh * Math.PI).toFloat() * (if (isDark) 0.42f else 0.30f)).coerceIn(0f, 1f)
+                        val slant = 24.dp.toPx()
+                        val sheenPath = Path().apply {
+                            moveTo(sheenX + slant, sheenTop)
+                            lineTo(sheenX + sheenW + slant, sheenTop)
+                            lineTo(sheenX + sheenW, sheenTop + sheenH)
+                            lineTo(sheenX, sheenTop + sheenH)
+                            close()
                         }
+                        drawPath(
+                            path = sheenPath,
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color.Transparent, iceGlow.copy(alpha = sheenAlpha), Color.Transparent),
+                                startX = sheenX,
+                                endX = sheenX + sheenW + slant
+                            )
+                        )
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Official Slanted Electric-Blue Velocity Loading Bar (from 05_Loading)
+            // Official Slanted Electric-Blue Velocity Loading Bar
             Box(
                 modifier = Modifier
                     .alpha(barReveal.value.coerceIn(0f, 1f))
@@ -522,6 +611,59 @@ fun YonboxSplashScreen(
             )
         }
     }
+}
+
+/**
+ * Draws a single Yonbox wordmark glyph with guaranteed exact `wordmark_dark.svg` kerning:
+ * `wordScale` ALWAYS uses `pivot = Offset.Zero`, and any animation scale is applied in SVG units
+ * around the glyph's own center `(centerXUnits, centerYUnits)` — zero drift or overlap!
+ */
+private fun DrawScope.drawWordGlyph(
+    path: Path,
+    rightGroup: Boolean,
+    wordOx: Float,
+    wordOy: Float,
+    wordScale: Float,
+    offsetXUnits: Float,
+    popScale: Float,
+    centerXUnits: Float,
+    centerYUnits: Float,
+    color: Color
+) {
+    withTransform({
+        translate(left = wordOx, top = wordOy)
+        scale(wordScale, wordScale, pivot = Offset.Zero)
+        if (offsetXUnits != 0f) {
+            translate(left = offsetXUnits, top = 0f)
+        }
+        if (popScale != 1f) {
+            scale(popScale, popScale, pivot = Offset(centerXUnits, centerYUnits))
+        }
+        translate(
+            left = YonboxBrandPaths.WORD_OFFSET_X + (if (rightGroup) YonboxBrandPaths.WORD_RIGHT_GROUP_DX else 0f),
+            top = YonboxBrandPaths.WORD_OFFSET_Y
+        )
+    }) {
+        drawPath(path = path, color = color)
+    }
+}
+
+private fun DrawScope.drawSlantedStreak(
+    x: Float,
+    y: Float,
+    length: Float,
+    thickness: Float,
+    color: Color
+) {
+    val slant = thickness * 2.4f
+    val p = Path().apply {
+        moveTo(x + slant, y)
+        lineTo(x + length + slant, y)
+        lineTo(x + length, y + thickness)
+        lineTo(x, y + thickness)
+        close()
+    }
+    drawPath(path = p, color = color)
 }
 
 private fun lerpColor(start: Color, end: Color, fraction: Float): Color {

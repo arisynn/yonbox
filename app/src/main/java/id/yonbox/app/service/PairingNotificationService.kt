@@ -146,11 +146,11 @@ class PairingNotificationService : Service() {
             )
             return NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notif_yonbox)
-                .setContentTitle("Yonbox · Mencari layanan pairing...")
-                .setContentText("Buka Wireless Debugging → ketuk \"Pasangkan dengan kode\"")
+                .setContentTitle("Menunggu kode pairing")
+                .setContentText("Buka Wireless Debugging → Pasangkan dengan kode")
                 .setStyle(
                     NotificationCompat.BigTextStyle().bigText(
-                        "Buka Opsi Pengembang → Wireless Debugging → ketuk \"Pasangkan perangkat dengan kode penyandingan\". Notifikasi ini otomatis berubah jadi kolom input kode 6 digit."
+                        "Buka Opsi Pengembang → Wireless Debugging → Pasangkan dengan kode. Kolom input 6 digit akan muncul otomatis di sini."
                     )
                 )
                 .setOngoing(true)
@@ -184,7 +184,7 @@ class PairingNotificationService : Service() {
 
             val replyAction = NotificationCompat.Action.Builder(
                 0,
-                "Masukkan Kode Pairing",
+                "Input Kode",
                 replyPendingIntent
             )
                 .addRemoteInput(remoteInput)
@@ -198,11 +198,11 @@ class PairingNotificationService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val body = errorHint ?: "Port $port ditemukan! Ketuk \"Masukkan Kode Pairing\" di bawah untuk mengetik 6 digit kode."
+            val body = errorHint ?: "Ketuk Input Kode di bawah lalu ketik 6 digit angka."
 
             return NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notif_yonbox)
-                .setContentTitle("Yonbox · Layanan Pairing Ditemukan")
+                .setContentTitle("Masukkan kode pairing")
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .setOngoing(true)
@@ -266,8 +266,8 @@ class PairingReplyReceiver : BroadcastReceiver() {
                     PairingNotificationService.NOTIF_ID,
                     PairingNotificationService.buildResultNotification(
                         context,
-                        "Yonbox · Menyandingkan...",
-                        "Memverifikasi kode $rawCode ke port $port..."
+                        "Menghubungkan Yonbox...",
+                        "Memeriksa kode pairing..."
                     )
                 )
                 val (paired, pairMsg) = app.wirelessAdbExecutor.pair(host, port, rawCode)
@@ -280,8 +280,8 @@ class PairingReplyReceiver : BroadcastReceiver() {
                         PairingNotificationService.NOTIF_ID + 1,
                         PairingNotificationService.buildResultNotification(
                             context,
-                            if (connected) "Yonbox · Koneksi Langsung Terhubung!" else "Yonbox · Pairing Berhasil!",
-                            if (connected) "Siap dipakai — ketuk untuk kembali ke Yonbox." else "Kembali ke Yonbox lalu ketuk Hubungkan."
+                            if (connected) "Yonbox Terhubung" else "Pairing Berhasil",
+                            if (connected) "Siap dipakai — ketuk untuk buka Yonbox." else "Buka Yonbox lalu ketuk Hubungkan."
                         )
                     )
                 } else {
@@ -291,7 +291,7 @@ class PairingReplyReceiver : BroadcastReceiver() {
                             context,
                             host,
                             port,
-                            "Gagal ($pairMsg). Pastikan kode 6 digit masih aktif lalu coba lagi."
+                            "Kode salah atau kedaluwarsa ($pairMsg). Coba lagi."
                         )
                     )
                 }
