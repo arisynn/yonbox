@@ -10,6 +10,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -22,12 +23,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -67,10 +73,14 @@ import kotlin.math.sin
  */
 @Composable
 fun YonboxSplashScreen(
+    isConsoleBoot: Boolean = false,
+    bootStatusText: String = "",
+    isBootReady: Boolean = true,
     onFinished: () -> Unit
 ) {
     val context = LocalContext.current
-    val isDark = MaterialTheme.colorScheme.background.red < 0.5f
+    val isDark = if (isConsoleBoot) true else MaterialTheme.colorScheme.background.red < 0.5f
+    var minAnimDone by remember { mutableStateOf(false) }
 
     // Synced futuristic audio SFX (plays automatically unless ringer mode is strictly SILENT)
     val mediaPlayer = remember {
@@ -245,10 +255,16 @@ fun YonboxSplashScreen(
             creatorReveal.animateTo(1f, tween(533, easing = morphEase))
         }
 
-        // Act 4: Hold & Smooth Zoom-Fade Exit (~4.0s exact audio sync)
-        delay(3567)
-        exitAnim.animateTo(1f, tween(433, easing = FastOutSlowInEasing))
-        onFinished()
+        // Act 4: Hold & Smooth Zoom-Fade Exit (~4.0s exact audio sync; Console Boot waits until ADB ready)
+        delay(if (isConsoleBoot) 3150L else 3567L)
+        minAnimDone = true
+    }
+
+    LaunchedEffect(minAnimDone, isBootReady) {
+        if (minAnimDone && isBootReady) {
+            exitAnim.animateTo(1f, tween(433, easing = FastOutSlowInEasing))
+            onFinished()
+        }
     }
 
     val bgColor = if (isDark) YonboxColors.BrandNavy else YonboxColors.NeutralWhite
@@ -283,7 +299,7 @@ fun YonboxSplashScreen(
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(210.dp)
+                    .height(if (isConsoleBoot) 142.dp else 210.dp)
             ) {
                 val cx = size.width / 2f
                 val cy = size.height / 2f
@@ -552,7 +568,30 @@ fun YonboxSplashScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            if (isConsoleBoot) {
+                val badgeAlpha = barReveal.value.coerceIn(0f, 1f)
+                val dynamicSpacing = (7.5f - badgeAlpha * 3.5f).sp
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = YonboxColors.BrandBlue.copy(alpha = 0.22f),
+                    border = BorderStroke(1.2.dp, YonboxColors.BrandBlueBright.copy(alpha = 0.75f)),
+                    modifier = Modifier
+                        .alpha(badgeAlpha)
+                        .offset(y = ((1f - badgeAlpha) * 10f).dp)
+                ) {
+                    Text(
+                        text = "CONSOLE",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = dynamicSpacing,
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+            } else {
+                Spacer(modifier = Modifier.height(8.dp))
+            }
 
             // Official Slanted Electric-Blue Velocity Loading Bar
             Box(
@@ -560,40 +599,52 @@ fun YonboxSplashScreen(
                     .alpha(barReveal.value.coerceIn(0f, 1f))
                     .offset(y = ((1f - barReveal.value) * 8f).dp)
             ) {
-                YonboxVelocityBar(width = 172.dp, height = 7.dp)
+                YonboxVelocityBar(width = if (isConsoleBoot) 220.dp else 172.dp, height = 7.dp)
+            }
+
+            if (isConsoleBoot && bootStatusText.isNotBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = bootStatusText,
+                    fontSize = 12.sp,
+                    color = Color(0xFFB7C7EA),
+                    modifier = Modifier.alpha(barReveal.value.coerceIn(0f, 1f))
+                )
             }
         }
 
-        // Bottom Creator Signature
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 36.dp)
-                .alpha(creatorReveal.value.coerceIn(0f, 1f))
-                .offset(y = ((1f - creatorReveal.value) * 8f).dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = "Crafted by",
-                fontSize = 11.sp,
-                letterSpacing = 1.2.sp,
-                color = mutedColor
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "Karisyono",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.4.sp,
-                color = letterColor
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "@kryn.yon  ·  v${BuildConfig.VERSION_NAME}",
-                fontSize = 11.sp,
-                color = mutedColor
-            )
+        // Bottom Creator Signature (shown cleanly in portrait splash; kept ultra-minimal in landscape console boot)
+        if (!isConsoleBoot) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 36.dp)
+                    .alpha(creatorReveal.value.coerceIn(0f, 1f))
+                    .offset(y = ((1f - creatorReveal.value) * 8f).dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "Crafted by",
+                    fontSize = 11.sp,
+                    letterSpacing = 1.2.sp,
+                    color = mutedColor
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Karisyono",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.4.sp,
+                    color = letterColor
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "@kryn.yon  ·  v${BuildConfig.VERSION_NAME}",
+                    fontSize = 11.sp,
+                    color = mutedColor
+                )
+            }
         }
     }
 }

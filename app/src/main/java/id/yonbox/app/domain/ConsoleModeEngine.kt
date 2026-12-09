@@ -11,6 +11,10 @@ data class ConsoleModeOptions(
     val wildBoost: Boolean = false,
     val focusNetwork: Boolean = true,
     val focusDnd: Boolean = true,
+    val totalSilenceDnd: Boolean = false,
+    val freezeOtherApps: Boolean = true,
+    val lockStatusBarShade: Boolean = true,
+    val enableSidekickOverlay: Boolean = true,
     val keepBackgroundPackages: Set<String> = emptySet(),
     val extraConsoleShelfPackages: Set<String> = emptySet()
 )
@@ -26,16 +30,20 @@ data class ConsoleModeSnapshot(
     val options: ConsoleModeOptions = ConsoleModeOptions(),
     val settingsBackup: Map<String, String> = emptyMap(),
     val restrictedPackages: List<String> = emptyList(),
-    val allowedNetPackages: List<String> = emptyList()
+    val frozenPackages: List<String> = emptyList(),
+    val allowedNetPackages: List<String> = emptyList(),
+    val pendingThawAfterReboot: Boolean = false
 )
 
 /**
- * Pure, unit-testable engine for **Yonbox Console Mode**:
+ * Pure, unit-testable engine for **Yonbox Console Mode** (`v0.2.0-beta.2`):
  * - Locks Home button to Yonbox Console via `.ConsoleHomeAlias` + `android.app.role.HOME`
- * - Isolates CPU, GPU, and RAM by stopping & restricting non-game third-party apps
- * - Prioritizes network via `cmd netpolicy set restrict-background true` + per-UID whitelist + scan suppression
- * - Never suspends or stops `com.android.systemui`, `com.android.settings`, keyboards, or active connection providers
- * - 100% reversible with pre-activation state backup and ordered Home restoration
+ * - Disables Notification Shade / Quick Settings / Recents / Heads-up Peek natively via `cmd statusbar send-disable-flag`
+ * - Freezes (`pm suspend` / `SuspendAppHelper suspend_console`) ALL non-game & non-exception apps (both 3rd-party & bloatware)
+ * - Suppresses HyperOS floating sidebar (`dock_switch_status=0`) & enables Android Freeform (`--windowingMode 5`) for Yonbox Sidekick
+ * - Prioritizes network via `cmd netpolicy set restrict-background true` + per-UID whitelist + Wi-Fi/BLE scan suppression
+ * - Never suspends core OS infrastructure (`SystemUI`, `Settings`, `Phone/Telecom`, `Clock`, `PhotoPicker`, `Stock Launcher`, `Keyboard`, `Shizuku`, `Yonbox`)
+ * - 100% reversible with pre-activation state backup, ordered Home restoration, and reboot failsafe thaw helper
  */
 object ConsoleModeEngine {
 
@@ -50,8 +58,9 @@ object ConsoleModeEngine {
         get() = consoleHomeAlias()
 
     /**
-     * Bare system/connectivity safety packages that must NEVER be force-stopped or restricted in Console Mode
-     * (protects both Official and Beta side-by-side installs).
+     * Bare system/connectivity safety packages that must NEVER be force-stopped or suspended
+     * (protects both Official & Beta side-by-side installs, Shizuku, keyboards, emergency dialer,
+     * SystemUI, Settings, PermissionController, PhotoPicker, and stock launchers).
      */
     val CONSOLE_SAFETY_PACKAGES = setOf(
         OFFICIAL_PACKAGE,
@@ -59,7 +68,40 @@ object ConsoleModeEngine {
         "moe.shizuku.privileged.api",
         "com.google.android.inputmethod.latin",
         "com.preff.kb.xm",
-        "com.android.deskclock"
+        "com.android.deskclock",
+        "com.google.android.deskclock",
+        "com.android.systemui",
+        "com.android.settings",
+        "com.android.phone",
+        "com.android.server.telecom",
+        "com.android.incallui",
+        "com.google.android.dialer",
+        "com.android.contacts",
+        "com.google.android.contacts",
+        "com.android.packageinstaller",
+        "com.google.android.packageinstaller",
+        "com.android.permissioncontroller",
+        "com.google.android.permissioncontroller",
+        "com.android.documentsui",
+        "com.google.android.documentsui",
+        "com.android.providers.media.module",
+        "com.google.android.providers.media.module",
+        "com.miui.securitycenter",
+        "com.miui.powerkeeper",
+        "com.mi.android.globallauncher",
+        "com.miui.home",
+        "com.sec.android.app.launcher",
+        "com.android.launcher3",
+        "com.google.android.apps.nexuslauncher",
+        "com.oppo.launcher",
+        "com.coloros.launcher",
+        "com.bbk.launcher2",
+        "com.vivo.launcher",
+        "com.huawei.android.launcher",
+        "com.transsion.XOSLauncher",
+        "com.transsion.hilauncher",
+        "com.realme.launcher",
+        "com.oneplus.launcher"
     )
 
     private val BACKUP_KEYS = listOf(
@@ -73,7 +115,14 @@ object ConsoleModeEngine {
         Triple("PREV_MOBILE_ALWAYS", "global", "mobile_data_always_on"),
         Triple("PREV_ANIM_WIN", "global", "window_animation_scale"),
         Triple("PREV_ANIM_TRANS", "global", "transition_animation_scale"),
-        Triple("PREV_ANIM_DUR", "global", "animator_duration_scale")
+        Triple("PREV_ANIM_DUR", "global", "animator_duration_scale"),
+        Triple("PREV_HEADS_UP", "global", "heads_up_notifications_enabled"),
+        Triple("PREV_BUBBLES", "secure", "notification_bubbles"),
+        Triple("PREV_DOCK_SWITCH", "global", "dock_switch_status"),
+        Triple("PREV_GAME_BOOSTER", "secure", "pref_open_game_booster"),
+        Triple("PREV_FREEFORM", "global", "enable_freeform_support"),
+        Triple("PREV_RESIZABLE", "global", "force_resizable_activities"),
+        Triple("PREV_NON_RESIZABLE_MW", "global", "enable_non_resizable_multi_window")
     )
 
     fun isValidComponentName(cmp: String): Boolean {
@@ -138,17 +187,18 @@ object ConsoleModeEngine {
     }
 
     fun filterRestrictedTargets(
-        allThirdParty: List<String>,
+        allCandidates: List<String>,
         allowedPackages: Set<String>
     ): List<String> {
         val protected = CONSOLE_SAFETY_PACKAGES + allowedPackages
-        return allThirdParty
+        return allCandidates
             .map { it.trim() }
             .filter { pkg ->
                 CommandBuilder.isValidPackageName(pkg) &&
                     pkg !in protected &&
                     !pkg.startsWith("org.chromium.webapk.") &&
-                    !pkg.startsWith("com.google.android.inputmethod.")
+                    !pkg.contains("inputmethod", ignoreCase = true) &&
+                    !pkg.contains("keyboard", ignoreCase = true)
             }
             .distinct()
     }
@@ -164,7 +214,7 @@ object ConsoleModeEngine {
         val homeAlias = consoleHomeAlias(safeSelf)
         val cmds = mutableListOf("set +e")
 
-        // 1. Grant runtime special permissions silently via UID 2000 for Recents Guard + Console HUD
+        // 1. Grant runtime special permissions silently via UID 2000 for Recents Guard + Sidekick Overlay
         cmds += "cmd appops set --user 0 $safeSelf GET_USAGE_STATS allow >/dev/null 2>&1"
         cmds += "cmd appops set --user 0 $safeSelf SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1"
 
@@ -173,7 +223,16 @@ object ConsoleModeEngine {
         cmds += "cmd role add-role-holder --user 0 android.app.role.HOME $safeSelf >/dev/null 2>&1"
         cmds += "cmd package set-home-activity --user 0 $homeAlias >/dev/null 2>&1"
 
-        // 3. Apply display Hz + performance mode (Adem or Booster)
+        // 3. Native StatusBarManager lockdown (blocks Notification Shade / Control Center / Recents / Peek)
+        // Intentionally keeps `home` enabled so pressing Home always returns cleanly to Yonbox Console!
+        cmds += "cmd statusbar collapse >/dev/null 2>&1"
+        if (options.lockStatusBarShade) {
+            cmds += "cmd statusbar send-disable-flag statusbar-expansion quick-settings recents notification-peek search >/dev/null 2>&1"
+        } else {
+            cmds += "cmd statusbar send-disable-flag recents notification-peek >/dev/null 2>&1"
+        }
+
+        // 4. Display Hz + performance mode (Adem or Booster) + Freeform Window support for Sidekick
         val hzCmd = if (options.wildBoost) {
             CommandBuilder.buildSessionWildBoost(options.targetHz, caps)
         } else {
@@ -183,20 +242,40 @@ object ConsoleModeEngine {
         cmds += "settings put global window_animation_scale 0.5 >/dev/null 2>&1"
         cmds += "settings put global transition_animation_scale 0.5 >/dev/null 2>&1"
         cmds += "settings put global animator_duration_scale 0.5 >/dev/null 2>&1"
+        cmds += "settings put global enable_freeform_support 1 >/dev/null 2>&1"
+        cmds += "settings put global force_resizable_activities 1 >/dev/null 2>&1"
+        cmds += "settings put global enable_non_resizable_multi_window 1 >/dev/null 2>&1"
 
-        if (options.focusDnd) {
-            cmds += "cmd notification set_dnd priority >/dev/null 2>&1"
+        // Suppress OEM floating dock/sidebar on Xiaomi/HyperOS (replaced by Yonbox Sidekick)
+        if (caps.oem == OemVendor.XIAOMI) {
+            cmds += "settings put global dock_switch_status 0 >/dev/null 2>&1"
+            cmds += "settings put secure pref_open_game_booster 0 >/dev/null 2>&1"
         }
 
-        // 4. CPU / GPU / RAM Focus: restrict & stop competing third-party apps
-        val validRestricted = restrictedTargets.filter(CommandBuilder::isValidPackageName)
+        // 5. 4-Layer Notification Lockdown (Strict DND + Heads-Up Off + Bubbles Off)
+        if (options.focusDnd) {
+            val dndLevel = if (options.totalSilenceDnd) "none" else "alarms"
+            cmds += "cmd notification set_dnd $dndLevel >/dev/null 2>&1"
+            cmds += "settings put global heads_up_notifications_enabled 0 >/dev/null 2>&1"
+            cmds += "settings put secure notification_bubbles 0 >/dev/null 2>&1"
+        }
+
+        // 6. Smart Total Isolation: Freeze (pm suspend) + Restrict + Force-Stop all non-allowed apps
+        val validRestricted = restrictedTargets.filter(CommandBuilder::isValidPackageName).distinct()
         if (validRestricted.isNotEmpty()) {
+            if (options.freezeOtherApps) {
+                cmds += "YONBOX_APK=$(pm path $safeSelf 2>/dev/null | head -n1 | sed 's/^package://')"
+                validRestricted.chunked(40).forEach { chunk ->
+                    val joined = chunk.joinToString(" ")
+                    cmds += "if [ -n \"\$YONBOX_APK\" ]; then export CLASSPATH=\"\$YONBOX_APK\"; app_process /system/bin id.yonbox.app.shell.SuspendAppHelper suspend_console $joined >/dev/null 2>&1 || pm suspend --user 0 $joined >/dev/null 2>&1; else pm suspend --user 0 $joined >/dev/null 2>&1; fi"
+                }
+            }
             cmds += "for p in ${validRestricted.joinToString(" ")}; do cmd appops set --user 0 \"\$p\" RUN_ANY_IN_BACKGROUND ignore >/dev/null 2>&1; am set-standby-bucket --user 0 \"\$p\" restricted >/dev/null 2>&1; am force-stop --user 0 \"\$p\" >/dev/null 2>&1; done"
         }
         cmds += "am kill-all >/dev/null 2>&1"
         cmds += "pm trim-caches 512M >/dev/null 2>&1"
 
-        // 5. Network Focus: Data Saver + UID whitelist strictly for Yonbox & Console apps + suppress Wi-Fi/BLE scan spikes
+        // 7. Network Focus: Data Saver + UID whitelist strictly for Yonbox & Console apps + suppress Wi-Fi/BLE scan spikes
         if (options.focusNetwork) {
             val validNet = (allowedNetPackages + listOf(safeSelf))
                 .filter(CommandBuilder::isValidPackageName)
@@ -225,7 +304,10 @@ object ConsoleModeEngine {
         val homeAlias = consoleHomeAlias(safeSelf)
         val cmds = mutableListOf("set +e")
 
-        // 1. Restore original Home launcher BEFORE disabling .ConsoleHomeAlias so Home is never orphaned!
+        // 1. Re-enable StatusBarManager immediately (Notification Shade, Quick Settings, Recents, Peek)
+        cmds += "cmd statusbar send-disable-flag none >/dev/null 2>&1"
+
+        // 2. Restore original Home launcher BEFORE disabling .ConsoleHomeAlias so Home is never orphaned!
         val origPkg = snapshot.originalHomePackage
         val origCmp = snapshot.originalHomeComponent
         if (CommandBuilder.isValidPackageName(origPkg)) {
@@ -239,13 +321,18 @@ object ConsoleModeEngine {
         }
         cmds += "pm disable --user 0 $homeAlias >/dev/null 2>&1"
 
-        // 2. Restore background restrictions on all temporarily isolated packages
-        val restricted = snapshot.restrictedPackages.filter(CommandBuilder::isValidPackageName)
-        if (restricted.isNotEmpty()) {
-            cmds += "for p in ${restricted.joinToString(" ")}; do cmd appops set --user 0 \"\$p\" RUN_ANY_IN_BACKGROUND default >/dev/null 2>&1; am set-standby-bucket --user 0 \"\$p\" working_set >/dev/null 2>&1; done"
+        // 3. Unsuspend (thaw) & restore background access on all temporarily frozen/isolated packages
+        val allIsolated = (snapshot.frozenPackages + snapshot.restrictedPackages)
+            .filter(CommandBuilder::isValidPackageName)
+            .distinct()
+        if (allIsolated.isNotEmpty()) {
+            allIsolated.chunked(40).forEach { chunk ->
+                cmds += "pm unsuspend --user 0 ${chunk.joinToString(" ")} >/dev/null 2>&1"
+            }
+            cmds += "for p in ${allIsolated.joinToString(" ")}; do cmd appops set --user 0 \"\$p\" RUN_ANY_IN_BACKGROUND default >/dev/null 2>&1; am set-standby-bucket --user 0 \"\$p\" working_set >/dev/null 2>&1; done"
         }
 
-        // 3. Restore Network Policy & Wi-Fi scans
+        // 4. Restore Network Policy & Wi-Fi scans
         val netWhitelist = snapshot.allowedNetPackages.filter(CommandBuilder::isValidPackageName)
         if (netWhitelist.isNotEmpty()) {
             cmds += "for np in ${netWhitelist.joinToString(" ")}; do U=$(dumpsys package \"\$np\" 2>/dev/null | sed -n 's/.*userId=\\([0-9]*\\).*/\\1/p' | head -n1); [ -n \"\$U\" ] && cmd netpolicy remove restrict-background-whitelist \"\$U\" >/dev/null 2>&1; done"
@@ -253,7 +340,8 @@ object ConsoleModeEngine {
         cmds += "cmd netpolicy set restrict-background ${snapshot.originalRestrictBg} >/dev/null 2>&1"
         cmds += "cmd wifi set-scan-always-available enabled >/dev/null 2>&1"
 
-        // 4. Restore backed-up settings & standard session defaults
+        // 5. Restore Notifications, DND, Sidebar, Freeform & backed-up system settings
+        cmds += "cmd notification set_dnd off >/dev/null 2>&1"
         cmds += CommandBuilder.buildRestoreSessionNormal(caps)
         val bak = snapshot.settingsBackup
         for ((tag, ns, key) in BACKUP_KEYS) {
@@ -263,13 +351,76 @@ object ConsoleModeEngine {
                 cmds += "settings put $ns $key '$safeVal' >/dev/null 2>&1"
             }
         }
-
+        if (bak["PREV_HEADS_UP"].isNullOrBlank() || bak["PREV_HEADS_UP"] == "null") {
+            cmds += "settings put global heads_up_notifications_enabled 1 >/dev/null 2>&1"
+        }
         if (caps.oem == OemVendor.XIAOMI && !bak.containsKey("PREV_SMART_FPS")) {
             cmds += "settings put system is_smart_fps 1 >/dev/null 2>&1"
         }
 
         cmds += "echo CONSOLE_EXIT_OK"
         return cmds.joinToString("\n")
+    }
+
+    fun buildThawOnlyCommand(packages: List<String>): String {
+        val valid = packages.filter(CommandBuilder::isValidPackageName).distinct()
+        val cmds = mutableListOf(
+            "set +e",
+            "cmd statusbar send-disable-flag none >/dev/null 2>&1",
+            "cmd notification set_dnd off >/dev/null 2>&1",
+            "settings put global heads_up_notifications_enabled 1 >/dev/null 2>&1"
+        )
+        if (valid.isNotEmpty()) {
+            valid.chunked(40).forEach { chunk ->
+                cmds += "pm unsuspend --user 0 ${chunk.joinToString(" ")} >/dev/null 2>&1"
+            }
+            cmds += "for p in ${valid.joinToString(" ")}; do cmd appops set --user 0 \"\$p\" RUN_ANY_IN_BACKGROUND default >/dev/null 2>&1; am set-standby-bucket --user 0 \"\$p\" working_set >/dev/null 2>&1; done"
+        }
+        cmds += "echo THAW_OK:${valid.size}"
+        return cmds.joinToString("\n")
+    }
+
+    fun buildAllowSingleExceptionCommand(packageName: String): String {
+        val pkg = CommandBuilder.requireValidPackage(packageName)
+        return """
+            set +e
+            pm unsuspend --user 0 $pkg >/dev/null 2>&1
+            cmd appops set --user 0 $pkg RUN_ANY_IN_BACKGROUND default >/dev/null 2>&1
+            am set-standby-bucket --user 0 $pkg active >/dev/null 2>&1
+            U=${'$'}(dumpsys package "$pkg" 2>/dev/null | sed -n 's/.*userId=\([0-9]*\).*/\1/p' | head -n1)
+            [ -n "${'$'}U" ] && cmd netpolicy add restrict-background-whitelist "${'$'}U" >/dev/null 2>&1
+            echo EXCEPTION_ALLOWED:$pkg
+        """.trimIndent()
+    }
+
+    fun buildLaunchFloatingWindowCommand(packageName: String): String {
+        val pkg = CommandBuilder.requireValidPackage(packageName)
+        return """
+            set +e
+            CMP=${'$'}(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER $pkg 2>/dev/null | tail -n1 | tr -d '\r')
+            if [ -n "${'$'}CMP" ]; then
+              am start --windowingMode 5 -n "${'$'}CMP" --activity-reorder-to-front >/dev/null 2>&1 || am start -n "${'$'}CMP" --activity-reorder-to-front >/dev/null 2>&1
+            else
+              monkey -p $pkg -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+            fi
+            echo FLOATING_LAUNCH_OK:$pkg
+        """.trimIndent()
+    }
+
+    fun buildToggleWifiCommand(enable: Boolean): String {
+        val stateWord = if (enable) "enabled" else "disabled"
+        val svcWord = if (enable) "enable" else "disable"
+        return "set +e\ncmd wifi set-wifi-enabled $stateWord >/dev/null 2>&1 || svc wifi $svcWord >/dev/null 2>&1\necho WIFI_$svcWord"
+    }
+
+    fun buildToggleBluetoothCommand(enable: Boolean): String {
+        val word = if (enable) "enable" else "disable"
+        return "set +e\ncmd bluetooth_manager $word >/dev/null 2>&1 || svc bluetooth $word >/dev/null 2>&1\necho BT_$word"
+    }
+
+    fun buildSetBrightnessCommand(brightness0To255: Int): String {
+        val clamped = brightness0To255.coerceIn(10, 255)
+        return "set +e\nsettings put system screen_brightness_mode 0 >/dev/null 2>&1\nsettings put system screen_brightness $clamped >/dev/null 2>&1\necho BRIGHTNESS_$clamped"
     }
 
     fun buildCollapseOverlaysAndFocusCommand(targetPackage: String): String {

@@ -153,6 +153,7 @@ fun TargetAppsScreen(
         item {
             YonboxConsoleEntryCard(
                 consoleActive = consoleSnapshot.active,
+                pendingThawCount = if (consoleSnapshot.pendingThawAfterReboot) consoleSnapshot.frozenPackages.size else 0,
                 targetHz = consoleSnapshot.options.targetHz,
                 isConnected = activeBackend != ActiveBackend.NONE,
                 isBusy = isBusy,
@@ -167,7 +168,8 @@ fun TargetAppsScreen(
                         showConsoleSetup = true
                     }
                 },
-                onExitConsole = { vm.exitConsoleMode() }
+                onExitConsole = { vm.exitConsoleMode() },
+                onThawPending = { vm.thawPendingConsoleApps() }
             )
         }
 
@@ -355,13 +357,14 @@ fun TargetAppsScreen(
                 },
                 onActivateConsole = { chosenOptions ->
                     showConsoleSetup = false
-                    vm.enterConsoleMode(chosenOptions) {
-                        context.startActivity(
-                            Intent(context, GameConsoleActivity::class.java).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                            }
-                        )
-                    }
+                    vm.saveConsoleOptions(chosenOptions)
+                    // Immediately launch GameConsoleActivity in sensorLandscape to play Yonbox CONSOLE startup boot!
+                    context.startActivity(
+                        Intent(context, GameConsoleActivity::class.java).apply {
+                            putExtra(GameConsoleActivity.EXTRA_AUTO_BOOT_CONSOLE, true)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        }
+                    )
                 }
             )
         }
@@ -371,11 +374,13 @@ fun TargetAppsScreen(
 @Composable
 private fun YonboxConsoleEntryCard(
     consoleActive: Boolean,
+    pendingThawCount: Int,
     targetHz: Int,
     isConnected: Boolean,
     isBusy: Boolean,
     onOpenSetupOrConsole: () -> Unit,
-    onExitConsole: () -> Unit
+    onExitConsole: () -> Unit,
+    onThawPending: () -> Unit
 ) {
     Surface(
         onClick = onOpenSetupOrConsole,
@@ -470,6 +475,21 @@ private fun YonboxConsoleEntryCard(
                             color = YonboxColors.Coral
                         )
                     }
+                } else if (pendingThawCount > 0) {
+                    OutlinedButton(
+                        onClick = onThawPending,
+                        enabled = !isBusy && isConnected,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, YonboxColors.Amber.copy(alpha = 0.75f)),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text(
+                            text = "Cairkan $pendingThawCount App",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = YonboxColors.Amber
+                        )
+                    }
                 }
             }
         }
@@ -495,6 +515,10 @@ private fun ConsoleSetupSheet(
     var wildBoost by remember { mutableStateOf(initialOptions.wildBoost) }
     var focusNetwork by remember { mutableStateOf(initialOptions.focusNetwork) }
     var focusDnd by remember { mutableStateOf(initialOptions.focusDnd) }
+    var totalSilenceDnd by remember { mutableStateOf(initialOptions.totalSilenceDnd) }
+    var freezeOtherApps by remember { mutableStateOf(initialOptions.freezeOtherApps) }
+    var lockStatusBarShade by remember { mutableStateOf(initialOptions.lockStatusBarShade) }
+    var enableSidekick by remember { mutableStateOf(initialOptions.enableSidekickOverlay) }
     var keepBg by remember { mutableStateOf(initialOptions.keepBackgroundPackages) }
     var extraShelf by remember { mutableStateOf(initialOptions.extraConsoleShelfPackages) }
     var showExceptionsPicker by remember { mutableStateOf(false) }
@@ -580,14 +604,76 @@ private fun ConsoleSetupSheet(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Mode Jangan Ganggu (DND)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text("Bekukan Semua App Lain (Total)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                 Text(
-                    "Sembunyikan notif mengambang saat sesi konsol",
+                    "Bekukan app pihak ketiga & bawaan non-inti (Chrome/YT/WA) kecuali Pengecualian",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(checked = freezeOtherApps, onCheckedChange = { freezeOtherApps = it })
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Blokir Swipe Notifikasi & Control Center", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(
+                    "Matikan tarikan atas-ke-bawah; kontrol Wi-Fi, BT & layar pindah ke Yonbox Sidekick",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(checked = lockStatusBarShade, onCheckedChange = { lockStatusBarShade = it })
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Yonbox Sidekick (Sidebar Game)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(
+                    "Handle tipis di tepi layar untuk Wi-Fi, BT, kecerahan & Floating Window app pengecualian",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(checked = enableSidekick, onCheckedChange = { enableSidekick = it })
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Blokir Notifikasi Penuh (4-Lapis)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(
+                    "Matikan pop-up heads-up, chat bubbles, suara & getar notifikasi",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Switch(checked = focusDnd, onCheckedChange = { focusDnd = it })
+        }
+
+        if (focusDnd) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Senyap Mutlak (Blokir Alarm juga)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                    Text(
+                        "Gunakan DND 'none' alih-alih 'alarms'",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = totalSilenceDnd, onCheckedChange = { totalSilenceDnd = it })
+            }
         }
 
         Surface(
@@ -670,6 +756,10 @@ private fun ConsoleSetupSheet(
                         wildBoost = wildBoost,
                         focusNetwork = focusNetwork,
                         focusDnd = focusDnd,
+                        totalSilenceDnd = totalSilenceDnd,
+                        freezeOtherApps = freezeOtherApps,
+                        lockStatusBarShade = lockStatusBarShade,
+                        enableSidekickOverlay = enableSidekick,
                         keepBackgroundPackages = keepBg,
                         extraConsoleShelfPackages = extraShelf
                     )

@@ -42,6 +42,7 @@ class ConsoleGuardService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var guardJob: Job? = null
+    private var sidekickOverlay: ConsoleSidekickOverlay? = null
     private var receiverRegistered = false
     @Volatile
     private var isScreenInteractive = true
@@ -110,6 +111,7 @@ class ConsoleGuardService : Service() {
                     return START_NOT_STICKY
                 }
                 updateNotification(snapshot)
+                syncSidekickOverlay(app, snapshot)
                 ensureGuardLoop(app)
             }
         }
@@ -125,6 +127,8 @@ class ConsoleGuardService : Service() {
                     stopSelf()
                     break
                 }
+
+                syncSidekickOverlay(app, snapshot)
 
                 if (!isScreenInteractive) {
                     delay(800L)
@@ -178,11 +182,25 @@ class ConsoleGuardService : Service() {
         val isStockLauncher = fgPkg != packageName &&
             (fgPkg == snapshot.originalHomePackage || fgPkg in STOCK_LAUNCHER_PACKAGES)
 
+        val nowMs = System.currentTimeMillis()
+        val isConnectivityPanelAllowed = nowMs < allowConnectivityPanelUntilMs
+
+        // If user returned to Console or any game/excepted app, immediately re-lock Settings allowance
+        if (isConnectivityPanelAllowed && (fgPkg == packageName || fgPkg in cachedGamePackages)) {
+            allowConnectivityPanelUntilMs = 0L
+        }
+
         val allowed = buildSet {
             add(packageName)
-            addAll(ConsoleModeEngine.CONSOLE_SAFETY_PACKAGES)
+            addAll(ConsoleModeEngine.CONSOLE_SAFETY_PACKAGES - STRICT_GUARDED_PACKAGES)
             addAll(SYSTEM_SAFE_PACKAGES)
-            addAll(PICKER_SAFE_PACKAGES)
+            if (isPickingWallpaper) {
+                addAll(PICKER_SAFE_PACKAGES)
+            }
+            if (isConnectivityPanelAllowed) {
+                add("com.android.settings")
+                add("com.android.systemui")
+            }
             addAll(cachedGamePackages)
             addAll(snapshot.options.keepBackgroundPackages)
             addAll(snapshot.options.extraConsoleShelfPackages)
@@ -311,7 +329,35 @@ class ConsoleGuardService : Service() {
         }
     }
 
+    private fun syncSidekickOverlay(app: YonboxApp, snapshot: ConsoleModeSnapshot) {
+        if (snapshot.active && snapshot.options.enableSidekickOverlay) {
+            if (sidekickOverlay == null) {
+                sidekickOverlay = ConsoleSidekickOverlay(
+                    context = this,
+                    app = app,
+                    scope = serviceScope,
+                    onRequestExitConsole = {
+                        if (!isExiting) {
+                            isExiting = true
+                            guardJob?.cancel()
+                            serviceScope.launch {
+                                app.controller.exitConsoleMode()
+                                stopSelf()
+                            }
+                        }
+                    }
+                )
+            }
+            sidekickOverlay?.attachIfPermitted()
+        } else {
+            sidekickOverlay?.detach()
+            sidekickOverlay = null
+        }
+    }
+
     override fun onDestroy() {
+        sidekickOverlay?.detach()
+        sidekickOverlay = null
         guardJob?.cancel()
         serviceScope.cancel()
         if (receiverRegistered) {
@@ -351,14 +397,38 @@ class ConsoleGuardService : Service() {
 
         private val SYSTEM_SAFE_PACKAGES = setOf(
             "com.android.systemui",
-            "com.android.settings",
             "com.android.incallui",
             "com.google.android.dialer",
             "com.android.server.telecom",
             "com.google.android.permissioncontroller",
-            "com.android.permissioncontroller",
-            "com.miui.securitycenter"
+            "com.android.permissioncontroller"
         )
+
+        /**
+         * Core OS packages that must NEVER be `pm suspend`-ed, yet ARE blocked from foreground
+         * during Console Mode unless explicitly triggered via Yonbox Sidekick (e.g. Wi-Fi/BT Picker).
+         */
+        private val STRICT_GUARDED_PACKAGES = setOf(
+            "com.android.settings",
+            "com.miui.securitycenter",
+            "com.miui.powerkeeper",
+            "com.android.documentsui",
+            "com.google.android.documentsui",
+            "com.android.providers.media.module",
+            "com.google.android.providers.media.module",
+            "com.android.contacts",
+            "com.google.android.contacts"
+        )
+
+        @Volatile
+        var isPickingWallpaper: Boolean = false
+
+        @Volatile
+        var allowConnectivityPanelUntilMs: Long = 0L
+
+        fun allowConnectivityPanel(durationMs: Long = 60_000L) {
+            allowConnectivityPanelUntilMs = System.currentTimeMillis() + durationMs
+        }
 
         private val PICKER_SAFE_PACKAGES = setOf(
             "com.google.android.providers.media.module",

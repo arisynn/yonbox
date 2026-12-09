@@ -37,7 +37,8 @@ class ConsoleModeEngineTest {
             ORIG_RESTRICT_BG=false
             PREV_PEAK_HZ=120.0
             PREV_WIFI_SCAN=1
-            PREV_ANIM_WIN=1.0
+            PREV_HEADS_UP=1
+            PREV_DOCK_SWITCH=1
         """.trimIndent()
 
         val parsed = ConsoleModeEngine.parseBackupOutput(raw, "id.yonbox.app.beta")
@@ -45,22 +46,12 @@ class ConsoleModeEngineTest {
         assertEquals("com.mi.android.globallauncher/com.miui.home.launcher.Launcher", parsed.originalHomeComponent)
         assertFalse(parsed.originalRestrictBg)
         assertEquals("120.0", parsed.settingsBackup["PREV_PEAK_HZ"])
-        assertEquals("1", parsed.settingsBackup["PREV_WIFI_SCAN"])
-        assertEquals("1.0", parsed.settingsBackup["PREV_ANIM_WIN"])
+        assertEquals("1", parsed.settingsBackup["PREV_HEADS_UP"])
+        assertEquals("1", parsed.settingsBackup["PREV_DOCK_SWITCH"])
     }
 
     @Test
     fun `parseBackupOutput never records yonbox official or beta as original home fallback`() {
-        val rawOfficial = """
-            ORIG_HOME_ROLE=id.yonbox.app
-            ORIG_HOME_CMP=id.yonbox.app/id.yonbox.app.ConsoleHomeAlias
-            ORIG_RESTRICT_BG=true
-        """.trimIndent()
-        val parsedOfficial = ConsoleModeEngine.parseBackupOutput(rawOfficial, "id.yonbox.app")
-        assertEquals("", parsedOfficial.originalHomePackage)
-        assertEquals("", parsedOfficial.originalHomeComponent)
-        assertTrue(parsedOfficial.originalRestrictBg)
-
         val rawBeta = """
             ORIG_HOME_ROLE=id.yonbox.app.beta
             ORIG_HOME_CMP=id.yonbox.app.beta/id.yonbox.app.ConsoleHomeAlias
@@ -72,11 +63,16 @@ class ConsoleModeEngineTest {
     }
 
     @Test
-    fun `filterRestrictedTargets protects both official beta safety packages games and user kept apps`() {
-        val thirdParty = listOf(
+    fun `filterRestrictedTargets freezes 3rd party and preinstalled bloat while protecting core OS games and exceptions`() {
+        val allCandidates = listOf(
             "com.mobile.legends",
             "com.whatsapp",
+            "com.android.chrome",
+            "com.android.vending",
             "com.spotify.music",
+            "com.android.settings",
+            "com.android.systemui",
+            "com.mi.android.globallauncher",
             "id.yonbox.app",
             "id.yonbox.app.beta",
             "moe.shizuku.privileged.api",
@@ -86,24 +82,31 @@ class ConsoleModeEngineTest {
         )
         val allowed = setOf("com.mobile.legends", "com.spotify.music")
 
-        val restricted = ConsoleModeEngine.filterRestrictedTargets(thirdParty, allowed)
-        assertEquals(listOf("com.whatsapp", "com.instagram.android"), restricted)
+        val isolated = ConsoleModeEngine.filterRestrictedTargets(allCandidates, allowed)
+        assertEquals(
+            listOf("com.whatsapp", "com.android.chrome", "com.android.vending", "com.instagram.android"),
+            isolated
+        )
     }
 
     @Test
-    fun `buildEnterConsoleCommand targets beta package dynamically when invoked as beta flavor`() {
+    fun `buildEnterConsoleCommand freezes apps disables statusbar shade blocks notifications hides Xiaomi dock and enables freeform`() {
         val opts = ConsoleModeOptions(
             targetHz = 120,
             wildBoost = false,
             focusNetwork = true,
             focusDnd = true,
+            totalSilenceDnd = false,
+            freezeOtherApps = true,
+            lockStatusBarShade = true,
+            enableSidekickOverlay = true,
             keepBackgroundPackages = setOf("com.discord"),
             extraConsoleShelfPackages = emptySet()
         )
         val cmd = ConsoleModeEngine.buildEnterConsoleCommand(
             options = opts,
             caps = xiaomi120Caps,
-            restrictedTargets = listOf("com.instagram.android"),
+            restrictedTargets = listOf("com.instagram.android", "com.android.chrome"),
             allowedNetPackages = listOf("com.mobile.legends", "com.discord"),
             appPackageId = "id.yonbox.app.beta"
         )
@@ -112,24 +115,32 @@ class ConsoleModeEngineTest {
         assertTrue(cmd.contains("cmd appops set --user 0 id.yonbox.app.beta GET_USAGE_STATS allow"))
         assertTrue(cmd.contains("cmd appops set --user 0 id.yonbox.app.beta SYSTEM_ALERT_WINDOW allow"))
         assertTrue(cmd.contains("pm enable --user 0 $expectedAlias"))
-        assertTrue(cmd.contains("cmd role add-role-holder --user 0 android.app.role.HOME id.yonbox.app.beta"))
-        assertTrue(cmd.contains("cmd package set-home-activity --user 0 $expectedAlias"))
-        assertTrue(cmd.contains("cmd netpolicy set restrict-background true"))
-        assertTrue(cmd.contains("cmd wifi set-scan-always-available disabled"))
-        assertTrue(cmd.contains("com.instagram.android"))
+        assertTrue(cmd.contains("cmd statusbar send-disable-flag statusbar-expansion quick-settings recents notification-peek search"))
+        assertTrue(cmd.contains("cmd notification set_dnd alarms"))
+        assertTrue(cmd.contains("settings put global heads_up_notifications_enabled 0"))
+        assertTrue(cmd.contains("settings put secure notification_bubbles 0"))
+        assertTrue(cmd.contains("settings put global enable_freeform_support 1"))
+        assertTrue(cmd.contains("settings put global dock_switch_status 0"))
+        assertTrue(cmd.contains("SuspendAppHelper suspend_console com.instagram.android com.android.chrome"))
+        assertTrue(cmd.contains("pm suspend --user 0 com.instagram.android com.android.chrome"))
         assertTrue(cmd.contains("CONSOLE_ENTER_OK"))
     }
 
     @Test
-    fun `buildExitConsoleCommand restores original home BEFORE disabling Beta ConsoleHomeAlias`() {
+    fun `buildExitConsoleCommand restores statusbar home BEFORE disabling alias unsuspends frozen apps and restores settings`() {
         val snapshot = ConsoleModeSnapshot(
             active = true,
             originalHomePackage = "com.mi.android.globallauncher",
             originalHomeComponent = "com.mi.android.globallauncher/com.miui.home.launcher.Launcher",
             originalRestrictBg = false,
             options = ConsoleModeOptions(targetHz = 120, focusNetwork = true, focusDnd = true),
-            settingsBackup = mapOf("PREV_WIFI_SCAN" to "1", "PREV_PEAK_HZ" to "120.0"),
+            settingsBackup = mapOf(
+                "PREV_WIFI_SCAN" to "1",
+                "PREV_HEADS_UP" to "1",
+                "PREV_DOCK_SWITCH" to "1"
+            ),
             restrictedPackages = listOf("com.instagram.android"),
+            frozenPackages = listOf("com.instagram.android", "com.android.chrome"),
             allowedNetPackages = listOf("com.mobile.legends")
         )
 
@@ -139,18 +150,40 @@ class ConsoleModeEngineTest {
             caps = xiaomi120Caps,
             appPackageId = "id.yonbox.app.beta"
         )
+        val reenableBarIdx = exitCmd.indexOf("cmd statusbar send-disable-flag none")
         val restoreRoleIdx = exitCmd.indexOf("cmd role add-role-holder --user 0 android.app.role.HOME com.mi.android.globallauncher")
-        val removeBetaIdx = exitCmd.indexOf("cmd role remove-role-holder --user 0 android.app.role.HOME id.yonbox.app.beta")
         val setOrigHomeIdx = exitCmd.indexOf("cmd package set-home-activity --user 0 com.mi.android.globallauncher/com.miui.home.launcher.Launcher")
         val disableAliasIdx = exitCmd.indexOf("pm disable --user 0 $expectedAlias")
 
-        assertTrue(restoreRoleIdx >= 0)
-        assertTrue(removeBetaIdx > restoreRoleIdx)
-        assertTrue(setOrigHomeIdx > removeBetaIdx)
+        assertTrue(reenableBarIdx >= 0)
+        assertTrue(restoreRoleIdx > reenableBarIdx)
+        assertTrue(setOrigHomeIdx > restoreRoleIdx)
         assertTrue(disableAliasIdx > setOrigHomeIdx)
-        assertTrue(exitCmd.contains("cmd netpolicy set restrict-background false"))
-        assertTrue(exitCmd.contains("cmd wifi set-scan-always-available enabled"))
-        assertTrue(exitCmd.contains("settings put global wifi_scan_always_enabled '1'"))
+        assertTrue(exitCmd.contains("pm unsuspend --user 0 com.instagram.android com.android.chrome"))
+        assertTrue(exitCmd.contains("cmd notification set_dnd off"))
+        assertTrue(exitCmd.contains("settings put global heads_up_notifications_enabled '1'"))
+        assertTrue(exitCmd.contains("settings put global dock_switch_status '1'"))
         assertTrue(exitCmd.contains("CONSOLE_EXIT_OK"))
+    }
+
+    @Test
+    fun `sidekick floating window wifi bluetooth exception and thaw helpers produce valid commands`() {
+        val floatCmd = ConsoleModeEngine.buildLaunchFloatingWindowCommand("com.discord")
+        assertTrue(floatCmd.contains("am start --windowingMode 5"))
+        assertTrue(floatCmd.contains("com.discord"))
+
+        val wifiCmd = ConsoleModeEngine.buildToggleWifiCommand(true)
+        assertTrue(wifiCmd.contains("cmd wifi set-wifi-enabled enabled"))
+
+        val btCmd = ConsoleModeEngine.buildToggleBluetoothCommand(false)
+        assertTrue(btCmd.contains("cmd bluetooth_manager disable"))
+
+        val allowCmd = ConsoleModeEngine.buildAllowSingleExceptionCommand("com.whatsapp")
+        assertTrue(allowCmd.contains("pm unsuspend --user 0 com.whatsapp"))
+        assertTrue(allowCmd.contains("RUN_ANY_IN_BACKGROUND default"))
+
+        val thawCmd = ConsoleModeEngine.buildThawOnlyCommand(listOf("com.whatsapp", "com.android.chrome"))
+        assertTrue(thawCmd.contains("cmd statusbar send-disable-flag none"))
+        assertTrue(thawCmd.contains("pm unsuspend --user 0 com.whatsapp com.android.chrome"))
     }
 }

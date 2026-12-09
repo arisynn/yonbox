@@ -24,17 +24,21 @@ object SuspendAppHelper {
     private const val DIALOG_MESSAGE =
         "%1\$s sedang dibekukan untuk hemat baterai. Ketuk 'Buka 5 Menit' untuk memakai sebentar."
     private const val DIALOG_BUTTON = "Buka 5 Menit"
+    private const val CONSOLE_DIALOG_TITLE = "Terkunci oleh Yonbox Console"
+    private const val CONSOLE_DIALOG_MESSAGE =
+        "%1\$s dibekukan sementara untuk fokus game. Keluar dari Yonbox Console atau tambahkan ke Pengecualian untuk membukanya."
 
     @Keep
     @JvmStatic
     fun main(args: Array<String>) {
         if (args.size < 2) {
-            System.err.println("Usage: SuspendAppHelper <suspend|unsuspend> <pkg1> [pkg2...]")
+            System.err.println("Usage: SuspendAppHelper <suspend|suspend_console|unsuspend> <pkg1> [pkg2...]")
             exitProcess(2)
         }
         val mode = args[0].lowercase()
+        val isConsoleStrict = mode == "suspend_console"
         val suspend = when (mode) {
-            "suspend" -> true
+            "suspend", "suspend_console" -> true
             "unsuspend" -> false
             else -> {
                 System.err.println("Unknown mode: $mode")
@@ -66,7 +70,7 @@ object SuspendAppHelper {
             val asInterface = stubClass.getDeclaredMethod("asInterface", IBinder::class.java)
             val ipm = asInterface.invoke(null, binder) ?: error("IPackageManager interface null")
 
-            val dialogInfo = if (suspend) buildSuspendDialogInfo() else null
+            val dialogInfo = if (suspend) buildSuspendDialogInfo(consoleStrict = isConsoleStrict) else null
 
             val method = ipm.javaClass.methods.firstOrNull { m ->
                 m.name == "setPackagesSuspendedAsUser" &&
@@ -99,7 +103,7 @@ object SuspendAppHelper {
         }
     }
 
-    private fun buildSuspendDialogInfo(): Any? {
+    private fun buildSuspendDialogInfo(consoleStrict: Boolean): Any? {
         return runCatching {
             val builderClass = Class.forName("android.content.pm.SuspendDialogInfo\$Builder")
             val builder = builderClass.getDeclaredConstructor().newInstance()
@@ -107,25 +111,27 @@ object SuspendAppHelper {
             // Title (API 30+)
             runCatching {
                 builderClass.getMethod("setTitle", String::class.java)
-                    .invoke(builder, DIALOG_TITLE)
+                    .invoke(builder, if (consoleStrict) CONSOLE_DIALOG_TITLE else DIALOG_TITLE)
             }
 
             // Message (API 29+)
             runCatching {
                 builderClass.getMethod("setMessage", String::class.java)
-                    .invoke(builder, DIALOG_MESSAGE)
+                    .invoke(builder, if (consoleStrict) CONSOLE_DIALOG_MESSAGE else DIALOG_MESSAGE)
             }
 
-            // Neutral button text "Buka 5 Menit" (API 30+)
-            runCatching {
-                builderClass.getMethod("setNeutralButtonText", String::class.java)
-                    .invoke(builder, DIALOG_BUTTON)
-            }
+            if (!consoleStrict) {
+                // Neutral button text "Buka 5 Menit" (API 30+) — Ultra Battery only
+                runCatching {
+                    builderClass.getMethod("setNeutralButtonText", String::class.java)
+                        .invoke(builder, DIALOG_BUTTON)
+                }
 
-            // Neutral button action BUTTON_ACTION_UNSUSPEND = 1 (API 30+)
-            runCatching {
-                builderClass.getMethod("setNeutralButtonAction", Int::class.javaPrimitiveType)
-                    .invoke(builder, BUTTON_ACTION_UNSUSPEND)
+                // Neutral button action BUTTON_ACTION_UNSUSPEND = 1 (API 30+)
+                runCatching {
+                    builderClass.getMethod("setNeutralButtonAction", Int::class.javaPrimitiveType)
+                        .invoke(builder, BUTTON_ACTION_UNSUSPEND)
+                }
             }
 
             builderClass.getMethod("build").invoke(builder)

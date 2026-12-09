@@ -9,9 +9,10 @@ import id.yonbox.app.YonboxApp
 import id.yonbox.app.domain.ConsoleModeEngine
 
 /**
- * Safety failsafe: if the device reboots unexpectedly while Console Mode was active,
- * locally disables `.ConsoleHomeAlias` (requiring zero ADB privileges) and clears the
- * active Console snapshot so Android immediately falls back to the normal system launcher.
+ * Safety failsafe: if the device reboots unexpectedly while Console Mode was active:
+ * 1. Locally disables `ConsoleHomeAlias` (zero ADB required) so normal Home launcher works immediately.
+ * 2. Preserves `frozenPackages` with `pendingThawAfterReboot = true` so Yonbox displays a 1-tap
+ *    recovery button to unsuspend all previously frozen apps once reopened.
  */
 class ConsoleBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -21,7 +22,17 @@ class ConsoleBootReceiver : BroadcastReceiver() {
         val app = context.applicationContext as? YonboxApp
         val snapshot = app?.repository?.consoleSnapshot?.value
         if (snapshot?.active == true) {
-            app.repository.clearConsoleSnapshot()
+            if (snapshot.frozenPackages.isNotEmpty()) {
+                app.repository.saveConsoleSnapshot(
+                    snapshot.copy(
+                        active = false,
+                        activeGamePackage = null,
+                        pendingThawAfterReboot = true
+                    )
+                )
+            } else {
+                app.repository.clearConsoleSnapshot()
+            }
         }
 
         runCatching {

@@ -337,13 +337,18 @@ class ToolboxController(
         return ActionOutcome(true, "Hemat Ultra dimatikan! $count app dicairkan & semua setting kembali normal.")
     }
 
-    suspend fun enterConsoleMode(options: ConsoleModeOptions): ActionOutcome {
+    suspend fun enterConsoleMode(
+        options: ConsoleModeOptions,
+        onProgress: (String) -> Unit = {}
+    ): ActionOutcome {
         repository.saveConsoleOptions(options)
 
         if (repository.ultraBattery.value.active) {
+            onProgress("Menonaktifkan Hemat Ultra terlebih dahulu...")
             deactivateUltraBattery()
         }
 
+        onProgress("Mencadangkan pengaturan sistem...")
         val bakRes = executor.exec(ConsoleModeEngine.buildBackupConsoleStateCommand())
         if (!bakRes.isSuccess) {
             return ActionOutcome(
@@ -353,16 +358,23 @@ class ToolboxController(
         }
         val parsed = ConsoleModeEngine.parseBackupOutput(bakRes.output, appContext.packageName)
 
+        onProgress("Memindai aplikasi untuk isolasi total...")
         val apps = repository.loadLaunchableApps()
         val gamePkgs = apps.filter { it.isGame }.map { it.packageName }.toSet()
         val allowedPackages = (gamePkgs + options.keepBackgroundPackages + options.extraConsoleShelfPackages + appContext.packageName)
 
+        // Combine BOTH all 3rd-party packages AND launchable preinstalled non-game apps (Chrome, YouTube, Play Store, etc.)
+        val launchableNonGames = apps.filterNot { it.isGame }.map { it.packageName }
         val listRes = executor.exec(UltraBatteryEngine.buildListThirdPartyPackagesCommand())
-        val restrictedTargets = if (listRes.isSuccess) {
-            val allThirdParty = listRes.output.lines().map { it.trim() }.filter { it.isNotEmpty() }
-            ConsoleModeEngine.filterRestrictedTargets(allThirdParty, allowedPackages)
+        val thirdParty = if (listRes.isSuccess) {
+            listRes.output.lines().map { it.trim() }.filter { it.isNotEmpty() }
         } else emptyList()
 
+        val isolatedTargets = ConsoleModeEngine.filterRestrictedTargets(
+            allCandidates = thirdParty + launchableNonGames,
+            allowedPackages = allowedPackages
+        )
+        val frozenTargets = if (options.freezeOtherApps) isolatedTargets else emptyList()
         val allowedNetPackages = (allowedPackages + ConsoleModeEngine.CONSOLE_SAFETY_PACKAGES).distinct().sorted()
 
         val snapshot = ConsoleModeSnapshot(
@@ -374,16 +386,19 @@ class ToolboxController(
             originalRestrictBg = parsed.originalRestrictBg,
             options = options,
             settingsBackup = parsed.settingsBackup,
-            restrictedPackages = restrictedTargets,
-            allowedNetPackages = allowedNetPackages
+            restrictedPackages = isolatedTargets,
+            frozenPackages = frozenTargets,
+            allowedNetPackages = allowedNetPackages,
+            pendingThawAfterReboot = false
         )
         repository.saveConsoleSnapshot(snapshot)
 
+        onProgress("Membekukan ${frozenTargets.size} app, mengunci Home, Shade & notifikasi...")
         val enterRes = executor.exec(
             ConsoleModeEngine.buildEnterConsoleCommand(
                 options = options,
                 caps = capabilities,
-                restrictedTargets = restrictedTargets,
+                restrictedTargets = isolatedTargets,
                 allowedNetPackages = allowedNetPackages,
                 appPackageId = appContext.packageName
             )
@@ -393,12 +408,85 @@ class ToolboxController(
             return ActionOutcome(false, enterRes.output.ifBlank { "Gagal mengaktifkan Yonbox Console Mode." })
         }
 
+        onProgress("Menyalakan Yonbox Sidekick & penjaga Console...")
         SessionNotificationHelper.dismiss(appContext)
         ConsoleGuardService.start(appContext)
+        onProgress("Yonbox Console Siap!")
         return ActionOutcome(
             true,
-            "Yonbox Console aktif (${options.targetHz}Hz)! Home & Recents terkunci · ${restrictedTargets.size} app diisolasi."
+            "Yonbox Console aktif (${options.targetHz}Hz)! ${frozenTargets.size} app dibekukan & notifikasi diblokir."
         )
+    }
+
+    suspend fun updateActiveConsoleExceptions(updatedOptions: ConsoleModeOptions): ActionOutcome {
+        repository.saveConsoleOptions(updatedOptions)
+        val snap = repository.consoleSnapshot.value
+        if (!snap.active) {
+            return ActionOutcome(true, "Pengecualian Console disimpan.")
+        }
+
+        val nowExcepted = updatedOptions.keepBackgroundPackages + updatedOptions.extraConsoleShelfPackages
+        val newlyFreed = (snap.frozenPackages + snap.restrictedPackages)
+            .distinct()
+            .filter { it in nowExcepted }
+
+        newlyFreed.forEach { pkg ->
+            executor.exec(ConsoleModeEngine.buildAllowSingleExceptionCommand(pkg))
+        }
+
+        repository.saveConsoleSnapshot(
+            snap.copy(
+                options = updatedOptions,
+                frozenPackages = snap.frozenPackages.filterNot { it in nowExcepted },
+                restrictedPackages = snap.restrictedPackages.filterNot { it in nowExcepted },
+                allowedNetPackages = (snap.allowedNetPackages + nowExcepted).distinct().sorted()
+            )
+        )
+        ConsoleGuardService.refreshNotification(appContext)
+        return ActionOutcome(
+            true,
+            if (newlyFreed.isNotEmpty()) {
+                "${newlyFreed.size} app dicairkan & ditambahkan ke Yonbox Sidekick."
+            } else {
+                "Daftar pengecualian Yonbox Console diperbarui."
+            }
+        )
+    }
+
+    suspend fun launchFloatingExceptionApp(packageName: String): ActionOutcome {
+        val res = executor.exec(ConsoleModeEngine.buildLaunchFloatingWindowCommand(packageName))
+        return if (res.isSuccess) {
+            ActionOutcome(true, "Membuka $packageName dalam jendela melayang.")
+        } else {
+            val ok = launchPackage(packageName)
+            ActionOutcome(ok, if (ok) "Membuka $packageName." else "Gagal membuka $packageName.")
+        }
+    }
+
+    suspend fun toggleConsoleWifi(enable: Boolean): ActionOutcome {
+        val res = executor.exec(ConsoleModeEngine.buildToggleWifiCommand(enable))
+        return res.toOutcome(if (enable) "Wi-Fi dinyalakan." else "Wi-Fi dimatikan.")
+    }
+
+    suspend fun toggleConsoleBluetooth(enable: Boolean): ActionOutcome {
+        val res = executor.exec(ConsoleModeEngine.buildToggleBluetoothCommand(enable))
+        return res.toOutcome(if (enable) "Bluetooth dinyalakan." else "Bluetooth dimatikan.")
+    }
+
+    suspend fun setConsoleBrightness(value0To255: Int): ActionOutcome {
+        val res = executor.exec(ConsoleModeEngine.buildSetBrightnessCommand(value0To255))
+        return res.toOutcome("Kecerahan diperbarui.")
+    }
+
+    suspend fun thawPendingConsoleApps(): ActionOutcome {
+        val snap = repository.consoleSnapshot.value
+        val targets = (snap.frozenPackages + snap.restrictedPackages).distinct()
+        val res = executor.exec(ConsoleModeEngine.buildThawOnlyCommand(targets))
+        if (!res.isSuccess) {
+            return ActionOutcome(false, res.output.ifBlank { "Gagal mencairkan aplikasi. Pastikan ADB / Shizuku aktif." })
+        }
+        repository.clearConsoleSnapshot()
+        return ActionOutcome(true, "${targets.size} aplikasi berhasil dicairkan kembali normal.")
     }
 
     suspend fun launchGameFromConsole(
@@ -460,15 +548,22 @@ class ToolboxController(
             )
         }
 
-        repository.clearConsoleSnapshot()
         SessionNotificationHelper.dismiss(appContext)
 
         return if (res.isSuccess) {
-            ActionOutcome(true, "Keluar dari Yonbox Console. Launcher Home, Recents, jaringan & layar pulih normal.")
+            repository.clearConsoleSnapshot()
+            ActionOutcome(true, "Keluar dari Yonbox Console. Semua aplikasi cair, Home, Shade, notifikasi & sidebar pulih normal.")
         } else {
+            if (snapshot.frozenPackages.isNotEmpty()) {
+                repository.saveConsoleSnapshot(
+                    snapshot.copy(active = false, activeGamePackage = null, pendingThawAfterReboot = true)
+                )
+            } else {
+                repository.clearConsoleSnapshot()
+            }
             ActionOutcome(
                 false,
-                res.output.ifBlank { "Home alias sudah dimatikan secara lokal, namun sebagian restore ADB butuh koneksi ulang." }
+                res.output.ifBlank { "Home alias sudah dimatikan secara lokal, namun sebagian app masih perlu dicairkan setelah ADB terhubung ulang." }
             )
         }
     }

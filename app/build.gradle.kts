@@ -39,8 +39,8 @@ android {
         create("beta") {
             dimension = "channel"
             applicationId = "id.yonbox.app.beta"
-            versionCode = 110
-            versionName = "0.2.0-beta.1"
+            versionCode = 120
+            versionName = "0.2.0-beta.2"
             resValue("string", "app_name", "Yonbox Beta")
             buildConfigField("boolean", "IS_BETA", "true")
         }

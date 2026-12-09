@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -106,9 +107,11 @@ import id.yonbox.app.data.ThemeMode
 import id.yonbox.app.domain.ConsoleModeOptions
 import id.yonbox.app.domain.ConsoleModeSnapshot
 import id.yonbox.app.domain.SmartModeEngine
+import id.yonbox.app.service.ConsoleGuardService
 import id.yonbox.app.ui.components.YonboxIcons
 import id.yonbox.app.ui.components.YonboxWordmark
 import id.yonbox.app.ui.screens.AppIconBitmap
+import id.yonbox.app.ui.screens.YonboxSplashScreen
 import id.yonbox.app.ui.theme.YonboxColors
 import id.yonbox.app.ui.theme.YonboxTheme
 import kotlinx.coroutines.Dispatchers
@@ -140,10 +143,13 @@ class GameConsoleActivity : ComponentActivity() {
             }
         })
 
+        val autoBoot = intent?.getBooleanExtra(EXTRA_AUTO_BOOT_CONSOLE, false) == true
+
         setContent {
             YonboxTheme(themeMode = ThemeMode.DARK) {
                 YonboxConsoleScreen(
                     app = app,
+                    autoBootOnLaunch = autoBoot,
                     onExitFinished = {
                         finish()
                     }
@@ -155,6 +161,7 @@ class GameConsoleActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         enableImmersiveConsoleWindow()
+        ConsoleGuardService.isPickingWallpaper = false
         app.controller.markConsoleShelfForeground()
     }
 
@@ -174,11 +181,16 @@ class GameConsoleActivity : ComponentActivity() {
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller.hide(WindowInsetsCompat.Type.systemBars())
     }
+
+    companion object {
+        const val EXTRA_AUTO_BOOT_CONSOLE = "extra_auto_boot_console"
+    }
 }
 
 @Composable
 private fun YonboxConsoleScreen(
     app: YonboxApp,
+    autoBootOnLaunch: Boolean,
     onExitFinished: () -> Unit
 ) {
     val context = LocalContext.current
@@ -189,6 +201,24 @@ private fun YonboxConsoleScreen(
     val profiles by app.repository.profiles.collectAsState()
 
     val options = if (consoleSnapshot.active) consoleSnapshot.options else savedOptions
+
+    var showBootSplash by remember { mutableStateOf(autoBootOnLaunch && !consoleSnapshot.active) }
+    var bootStatusText by remember { mutableStateOf("Menyiapkan Yonbox Console...") }
+    var isBootReady by remember { mutableStateOf(!showBootSplash) }
+
+    LaunchedEffect(showBootSplash) {
+        if (showBootSplash && !consoleSnapshot.active) {
+            val res = app.controller.enterConsoleMode(savedOptions) { step ->
+                bootStatusText = step
+            }
+            if (res.success) {
+                isBootReady = true
+            } else {
+                Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
+                onExitFinished()
+            }
+        }
+    }
 
     var allInstalledApps by remember { mutableStateOf<List<InstalledAppInfo>>(emptyList()) }
     var selectedPkg by remember { mutableStateOf<String?>(null) }
@@ -306,6 +336,7 @@ private fun YonboxConsoleScreen(
     val galleryPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
+        ConsoleGuardService.isPickingWallpaper = false
         val pkg = selectedPkg ?: return@rememberLauncherForActivityResult
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -343,7 +374,8 @@ private fun YonboxConsoleScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 28.dp, vertical = 14.dp)
+                .displayCutoutPadding()
+                .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
             // Top HUD Bar
             ConsoleTopHudBar(
@@ -468,7 +500,10 @@ private fun YonboxConsoleScreen(
                         }
                     },
                     onOpenProfile = { showProfileDialogFor = selectedApp },
-                    onPickWallpaper = { galleryPickerLauncher.launch("image/*") },
+                    onPickWallpaper = {
+                        ConsoleGuardService.isPickingWallpaper = true
+                        galleryPickerLauncher.launch("image/*")
+                    },
                     onClearCustomWallpaper = {
                         scope.launch {
                             app.consoleArtworkRepository.clearCustomWallpaper(selectedApp.packageName)
@@ -502,22 +537,32 @@ private fun YonboxConsoleScreen(
                 )
             }
         }
+
+        // === 3B. LANDSCAPE STARTUP BOOT ANIMATION OVERLAY (Yonbox -> CONSOLE + SFX) ===
+        if (showBootSplash) {
+            YonboxSplashScreen(
+                isConsoleBoot = true,
+                bootStatusText = bootStatusText,
+                isBootReady = isBootReady,
+                onFinished = { showBootSplash = false }
+            )
+        }
     }
 
-    // === 4. CONSOLE EXCEPTIONS DIALOG (Shelf + Keep Running Background) ===
+    // === 4. CONSOLE EXCEPTIONS DIALOG (Shelf + Keep Running Background + Live Thaw for Sidekick) ===
     if (showExceptionsDialog) {
         ConsoleExceptionsDialog(
             allApps = allInstalledApps,
             currentOptions = options,
             onDismiss = { showExceptionsDialog = false },
             onSave = { updated ->
-                app.repository.saveConsoleOptions(updated)
-                val snap = app.repository.consoleSnapshot.value
-                if (snap.active) {
-                    app.repository.saveConsoleSnapshot(snap.copy(options = updated))
-                }
                 showExceptionsDialog = false
-                bannerMessage = "Pengecualian Konsol diperbarui (${updated.extraConsoleShelfPackages.size} rak, ${updated.keepBackgroundPackages.size} latar)."
+                isActionBusy = true
+                scope.launch {
+                    val res = app.controller.updateActiveConsoleExceptions(updated)
+                    bannerMessage = res.message
+                    isActionBusy = false
+                }
             }
         )
     }
@@ -719,12 +764,12 @@ private fun ConsoleTopHudBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        // Left: Brand + Lock Badges
+        // Left: Brand + Compact Lock Badge (never crowds the right Exit pill)
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            YonboxWordmark(height = 18.dp)
+            YonboxWordmark(height = 16.dp)
             Surface(
                 shape = RoundedCornerShape(6.dp),
                 color = YonboxColors.BrandBlue
@@ -732,10 +777,10 @@ private fun ConsoleTopHudBar(
                 Text(
                     text = "CONSOLE",
                     color = Color.White,
-                    fontSize = 10.sp,
+                    fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    letterSpacing = 0.7.sp,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
             if (consoleActive) {
@@ -745,18 +790,18 @@ private fun ConsoleTopHudBar(
                     border = BorderStroke(1.dp, YonboxColors.Emerald.copy(alpha = 0.45f))
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             YonboxIcons.Lock,
                             contentDescription = null,
                             tint = YonboxColors.Emerald,
-                            modifier = Modifier.size(12.dp)
+                            modifier = Modifier.size(11.dp)
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Home & Recents Terkunci",
+                            text = "Isolasi Penuh",
                             color = Color(0xFFA7F3D0),
                             style = MaterialTheme.typography.labelSmall
                         )
@@ -765,10 +810,10 @@ private fun ConsoleTopHudBar(
             }
         }
 
-        // Right: Tools + Telemetry + Exit Pill
+        // Right: Tools + Telemetry + Exit Pill (guaranteed unclipped)
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (isBusy) {
                 CircularProgressIndicator(

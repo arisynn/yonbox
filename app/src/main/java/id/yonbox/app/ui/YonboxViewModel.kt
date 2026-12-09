@@ -472,6 +472,10 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         res
     }
 
+    fun thawPendingConsoleApps() = runBusy("Mencairkan aplikasi Console...") {
+        controller.thawPendingConsoleApps()
+    }
+
     fun refreshThermalAndPing() {
         viewModelScope.launch {
             refreshDisplayTelemetryOnly()
