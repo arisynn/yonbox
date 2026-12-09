@@ -326,9 +326,11 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
     fun applyProfile(profile: AppProfile, launchAfter: Boolean) = runBusy(
         if (launchAfter) "Membuka ${profile.appLabel}..." else "Menerapkan profil ${profile.appLabel}..."
     ) {
-        val outcome = controller.applyProfile(profile, launchAfter)
-        if (outcome.success && launchAfter && profile.enableDndOnLaunch) {
-            _focusDndActive.value = true
+        val currentTelemetry = _telemetry.value
+        val outcome = controller.applyProfile(profile, currentTelemetry, launchAfter)
+        val resolved = id.yonbox.app.domain.SmartModeEngine.resolve(profile, capabilities, currentTelemetry)
+        if (outcome.success && launchAfter) {
+            _focusDndActive.value = profile.smartMode != id.yonbox.app.data.SmartProfileMode.NORMAL && resolved.enableDnd
         }
         refreshDisplayTelemetryOnly()
         outcome

@@ -1,11 +1,13 @@
 package id.yonbox.app
 
+import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.view.Display
 import id.yonbox.app.data.DeviceCapabilities
 import id.yonbox.app.data.ProfileRepository
+import id.yonbox.app.domain.SmartModeEngine
 import id.yonbox.app.domain.ToolboxController
 import id.yonbox.app.shell.HybridCommandExecutor
 import id.yonbox.app.shell.ShizukuExecutor
@@ -35,7 +37,12 @@ class YonboxApp : Application() {
             wirelessAdb = wirelessAdbExecutor,
             initialPreference = repository.backendPreference.value
         )
-        val caps = DeviceCapabilities.detect(refreshRates = querySupportedRefreshRates())
+        val caps = DeviceCapabilities.detect(
+            refreshRates = querySupportedRefreshRates(),
+            totalRamGb = queryTotalRamGb(),
+            cpuCores = Runtime.getRuntime().availableProcessors(),
+            socModel = SmartModeEngine.readSocModelSafe()
+        )
         controller = ToolboxController(
             appContext = this,
             executor = hybridExecutor,
@@ -43,6 +50,15 @@ class YonboxApp : Application() {
             capabilities = caps
         )
         shizukuExecutor.startListening()
+    }
+
+    private fun queryTotalRamGb(): Float {
+        return runCatching {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return 8f
+            val info = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(info)
+            (info.totalMem.toFloat() / (1024f * 1024f * 1024f)).coerceAtLeast(1f)
+        }.getOrDefault(8f)
     }
 
     private fun querySupportedRefreshRates(): List<Int> {

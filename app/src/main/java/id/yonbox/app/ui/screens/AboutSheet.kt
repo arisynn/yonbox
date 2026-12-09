@@ -202,7 +202,7 @@ fun AboutSheetContent(vm: YonboxViewModel) {
             }
         }
 
-        // Tanda Tangan & Info Perangkat
+        // Info Perangkat (Tanda tangan SHA-256 hanya tampil di kanal Beta, disembunyikan otomatis di v official)
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.background,
@@ -212,15 +212,20 @@ fun AboutSheetContent(vm: YonboxViewModel) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Tanda Tangan & Perangkat", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = if (BuildConfig.IS_BETA) "Info Beta & Perangkat" else "Perangkat & Kompatibilitas",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+                if (BuildConfig.IS_BETA) {
+                    Text(
+                        text = "SHA-256: ${vm.signingSha256.take(35)}...",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 Text(
-                    text = "SHA-256: ${vm.signingSha256.take(35)}...",
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "${caps.deviceLabel} · ${caps.oem.displayName}\nAndroid ${caps.androidRelease} (API ${caps.sdkInt}) · ${caps.supportedRefreshRates.joinToString("/") { "${it}Hz" }}",
+                    text = "${caps.deviceLabel} · ${caps.hardwareTier.label} (${caps.totalRamGb.toInt()} GB RAM)\n${caps.oem.displayName} · Android ${caps.androidRelease} · ${caps.supportedRefreshRates.joinToString("/") { "${it}Hz" }}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

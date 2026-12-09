@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -73,10 +74,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import id.yonbox.app.data.AppProfile
+import id.yonbox.app.data.DeviceCapabilities
+import id.yonbox.app.data.DeviceTelemetry
 import id.yonbox.app.data.DownscalePreset
 import id.yonbox.app.data.FpsTarget
 import id.yonbox.app.data.InstalledAppInfo
 import id.yonbox.app.data.LaunchPerfMode
+import id.yonbox.app.data.SmartProfileMode
+import id.yonbox.app.domain.SmartModeEngine
 import id.yonbox.app.shell.ActiveBackend
 import id.yonbox.app.ui.YonboxViewModel
 import id.yonbox.app.ui.components.YonboxAnimatedLogo
@@ -145,7 +150,7 @@ fun TargetAppsScreen(
             }
         }
 
-        // Minimalist Header Row
+        // Minimalist Header Row with Adaptive Device Tier Subtitle
         item {
             Row(
                 modifier = Modifier
@@ -159,7 +164,7 @@ fun TargetAppsScreen(
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
-                        text = "Terdeteksi otomatis · Tap untuk atur",
+                        text = "${caps.hardwareTier.label} · ${caps.totalRamGb.toInt()}GB · ${caps.supportedRefreshRates.maxOrNull() ?: 60}Hz",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -236,8 +241,8 @@ fun TargetAppsScreen(
             items(displayedApps, key = { it.packageName }) { profile ->
                 MinimalGameRow(
                     profile = profile,
-                    baseWidth = telemetry.displayWidth,
-                    baseHeight = telemetry.displayHeight,
+                    caps = caps,
+                    telemetry = telemetry,
                     enabled = !isBusy,
                     onClickCard = { editingProfile = profile },
                     onQuickLaunch = { vm.applyProfile(profile, launchAfter = true) }
@@ -287,9 +292,8 @@ fun TargetAppsScreen(
         ) {
             ProfileEditorSheet(
                 initial = profile,
-                baseWidth = telemetry.displayWidth,
-                baseHeight = telemetry.displayHeight,
-                supportsPerAppScale = caps.supportsPerAppDownscale,
+                caps = caps,
+                telemetry = telemetry,
                 onSaveAndApply = { updated, launch ->
                     editingProfile = null
                     vm.applyProfile(updated, launchAfter = launch)
@@ -314,14 +318,16 @@ fun TargetAppsScreen(
 @Composable
 private fun MinimalGameRow(
     profile: AppProfile,
-    baseWidth: Int,
-    baseHeight: Int,
+    caps: DeviceCapabilities,
+    telemetry: DeviceTelemetry,
     enabled: Boolean,
     onClickCard: () -> Unit,
     onQuickLaunch: () -> Unit
 ) {
-    val (rw, rh) = profile.downscale.scaledResolution(baseWidth, baseHeight)
-    val tuned = profile.hasActiveOverride
+    val resolved = remember(profile, telemetry.batteryTempC, telemetry.batteryLevel, telemetry.isCharging, telemetry.displayWidth) {
+        SmartModeEngine.resolve(profile, caps, telemetry)
+    }
+    val active = profile.hasActiveOverride
 
     Surface(
         onClick = onClickCard,
@@ -330,7 +336,7 @@ private fun MinimalGameRow(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             width = 1.dp,
-            color = if (tuned) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline
+            color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline
         )
     ) {
         Row(
@@ -350,27 +356,40 @@ private fun MinimalGameRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(3.dp))
-                if (tuned) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        if (profile.downscale != DownscalePreset.ORIGINAL) {
-                            MinimalBadge(
-                                text = "${profile.downscale.shortLabel} · ${rw}×${rh}",
-                                highlighted = true
-                            )
-                        }
-                        if (profile.fpsTarget != FpsTarget.DEFAULT) {
-                            MinimalBadge(
-                                text = profile.fpsTarget.label,
-                                isSuccess = true
-                            )
-                        }
-                    }
-                } else {
-                    Text(
-                        text = "Bawaan · Tap untuk atur",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MinimalBadge(
+                        text = profile.smartMode.label,
+                        highlighted = profile.smartMode != SmartProfileMode.NORMAL,
+                        isSuccess = active
                     )
+                    if (profile.smartMode != SmartProfileMode.NORMAL) {
+                        val summary = buildString {
+                            if (resolved.downscale != DownscalePreset.ORIGINAL) {
+                                append(resolved.downscale.shortLabel)
+                            } else {
+                                append("Asli")
+                            }
+                            if (resolved.fpsTarget != FpsTarget.DEFAULT) {
+                                append(" · ")
+                                append(resolved.fpsTarget.label)
+                            }
+                        }
+                        Text(
+                            text = summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    } else {
+                        Text(
+                            text = "Bawaan HP",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
@@ -395,22 +414,31 @@ private fun MinimalGameRow(
 @Composable
 private fun ProfileEditorSheet(
     initial: AppProfile,
-    baseWidth: Int,
-    baseHeight: Int,
-    supportsPerAppScale: Boolean,
+    caps: DeviceCapabilities,
+    telemetry: DeviceTelemetry,
     onSaveAndApply: (AppProfile, Boolean) -> Unit,
     onOptimizeArt: () -> Unit,
     onReset: () -> Unit,
     onHide: () -> Unit
 ) {
+    var smartMode by remember { mutableStateOf(initial.smartMode) }
     var downscale by remember { mutableStateOf(initial.downscale) }
     var fpsTarget by remember { mutableStateOf(initial.fpsTarget) }
     var perfMode by remember { mutableStateOf(initial.launchPerfMode) }
     var cleanBg by remember { mutableStateOf(initial.cleanBackgroundOnLaunch) }
     var enableDnd by remember { mutableStateOf(initial.enableDndOnLaunch) }
 
-    val (rw, rh) = downscale.scaledResolution(baseWidth, baseHeight)
-    val savings = downscale.gpuPixelSavingsPercent()
+    val previewProfile = initial.copy(
+        smartMode = smartMode,
+        downscale = downscale,
+        fpsTarget = fpsTarget,
+        launchPerfMode = perfMode,
+        cleanBackgroundOnLaunch = cleanBg,
+        enableDndOnLaunch = enableDnd
+    )
+    val resolved = SmartModeEngine.resolve(previewProfile, caps, telemetry)
+    val (rw, rh) = resolved.downscale.scaledResolution(telemetry.displayWidth, telemetry.displayHeight)
+    val savings = resolved.downscale.gpuPixelSavingsPercent()
 
     Column(
         modifier = Modifier
@@ -432,7 +460,144 @@ private fun ProfileEditorSheet(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Quick utility actions row (ART & Reset)
+        // Smart Mode Selector (5 Modes)
+        Text("Mode Profil", style = MaterialTheme.typography.labelLarge)
+        Spacer(modifier = Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            SmartProfileMode.entries.forEach { mode ->
+                FilterChip(
+                    selected = smartMode == mode,
+                    onClick = { smartMode = mode },
+                    leadingIcon = if (mode == SmartProfileMode.AUTO) {
+                        { Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp)) }
+                    } else null,
+                    label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Live Adaptive Preview Card
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.background,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = resolved.reason,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                val detail = buildString {
+                    if (resolved.downscale == DownscalePreset.ORIGINAL) {
+                        append("Resolusi asli (${telemetry.displayWidth}×${telemetry.displayHeight})")
+                    } else {
+                        append("Render ${rw}×${rh} (-$savings% piksel GPU)")
+                    }
+                    if (resolved.cleanBackground) append(" · Bersihkan BG")
+                    if (resolved.enableDnd) append(" · Focus DND")
+                }
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        // Manual Controls ONLY shown when Kustom is chosen -> keeps preset modes super minimalist!
+        if (smartMode == SmartProfileMode.CUSTOM) {
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text("Lock Scale (Per-App)", style = MaterialTheme.typography.labelLarge)
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                DownscalePreset.entries.forEach { preset ->
+                    FilterChip(
+                        selected = downscale == preset,
+                        onClick = { downscale = preset },
+                        enabled = caps.supportsPerAppDownscale,
+                        label = {
+                            Text(
+                                if (preset == DownscalePreset.ORIGINAL) "Asli" else "${preset.shortLabel} (${preset.approxTag})",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text("Lock FPS (Per-App)", style = MaterialTheme.typography.labelLarge)
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                FpsTarget.entries.forEach { target ->
+                    FilterChip(
+                        selected = fpsTarget == target,
+                        onClick = { fpsTarget = target },
+                        enabled = caps.supportsGameManager,
+                        label = { Text(target.label, style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text("Mode Layar saat Buka", style = MaterialTheme.typography.labelLarge)
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LaunchPerfMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = perfMode == mode,
+                        onClick = { perfMode = mode },
+                        label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Bersihkan App Lain", style = MaterialTheme.typography.bodyMedium)
+                    Text("Game & whitelist musik tetap aman", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = cleanBg, onCheckedChange = { cleanBg = it })
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Focus DND", style = MaterialTheme.typography.bodyMedium)
+                    Text("Redam pop-up notifikasi saat main", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = enableDnd, onCheckedChange = { enableDnd = it })
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Compact Utility Actions Row (ART & Reset)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             FilledTonalButton(
                 onClick = onOptimizeArt,
@@ -456,124 +621,21 @@ private fun ProfileEditorSheet(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Spacer(modifier = Modifier.height(14.dp))
-
-        // Lock Scale Section
-        Text("Lock Scale (Per-App)", style = MaterialTheme.typography.labelLarge)
-        Spacer(modifier = Modifier.height(3.dp))
-        Text(
-            text = if (supportsPerAppScale) {
-                if (downscale == DownscalePreset.ORIGINAL) {
-                    "Asli (${baseWidth}×${baseHeight})"
-                } else {
-                    "Render ${rw}×${rh} (${downscale.approxTag}) · Hemat ~$savings% piksel GPU"
-                }
-            } else {
-                "Membutuhkan Android 12+"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            DownscalePreset.entries.forEach { preset ->
-                FilterChip(
-                    selected = downscale == preset,
-                    onClick = { downscale = preset },
-                    enabled = supportsPerAppScale,
-                    label = {
-                        Text(
-                            if (preset == DownscalePreset.ORIGINAL) "Asli" else "${preset.shortLabel} (${preset.approxTag})",
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Lock FPS Section
-        Text("Lock FPS (Per-App)", style = MaterialTheme.typography.labelLarge)
-        Spacer(modifier = Modifier.height(6.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            FpsTarget.entries.forEach { target ->
-                FilterChip(
-                    selected = fpsTarget == target,
-                    onClick = { fpsTarget = target },
-                    enabled = supportsPerAppScale,
-                    label = { Text(target.label, style = MaterialTheme.typography.labelSmall) }
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Launch Performance Mode
-        Text("Mode Layar saat Buka", style = MaterialTheme.typography.labelLarge)
-        Spacer(modifier = Modifier.height(6.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            LaunchPerfMode.entries.forEach { mode ->
-                FilterChip(
-                    selected = perfMode == mode,
-                    onClick = { perfMode = mode },
-                    label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) }
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Bersihkan App Lain", style = MaterialTheme.typography.bodyMedium)
-                Text("Game & whitelist musik tetap aman", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Switch(checked = cleanBg, onCheckedChange = { cleanBg = it })
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Focus DND", style = MaterialTheme.typography.bodyMedium)
-                Text("Redam pop-up notifikasi saat main", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Switch(checked = enableDnd, onCheckedChange = { enableDnd = it })
-        }
-
-        Spacer(modifier = Modifier.height(18.dp))
-
-        val updated = initial.copy(
-            downscale = downscale,
-            fpsTarget = fpsTarget,
-            launchPerfMode = perfMode,
-            cleanBackgroundOnLaunch = cleanBg,
-            enableDndOnLaunch = enableDnd
-        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             OutlinedButton(
-                onClick = { onSaveAndApply(updated, false) },
+                onClick = { onSaveAndApply(previewProfile, false) },
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text("Terapkan")
             }
             Button(
-                onClick = { onSaveAndApply(updated, true) },
+                onClick = { onSaveAndApply(previewProfile, true) },
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp)
             ) {

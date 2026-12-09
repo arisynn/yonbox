@@ -1,6 +1,8 @@
 package id.yonbox.app.data
 
 import android.os.Build
+import id.yonbox.app.domain.HardwareTier
+import id.yonbox.app.domain.SmartModeEngine
 import kotlinx.serialization.Serializable
 import kotlin.math.roundToInt
 
@@ -9,6 +11,15 @@ enum class ThemeMode(val label: String) {
     SYSTEM("Sistem"),
     LIGHT("Terang"),
     DARK("Gelap")
+}
+
+@Serializable
+enum class SmartProfileMode(val label: String, val tagline: String) {
+    AUTO("Otomatis", "Menyesuaikan spek HP & suhu"),
+    NORMAL("Normal", "Bawaan HP tanpa perubahan"),
+    COOL("Adem", "Sejuk & hemat baterai"),
+    COMPETITIVE("Kompetitif", "Fokus FPS stabil + DND"),
+    CUSTOM("Kustom", "Atur skala & FPS manual")
 }
 
 enum class OemVendor(val displayName: String) {
@@ -24,6 +35,9 @@ data class DeviceCapabilities(
     val androidRelease: String,
     val deviceLabel: String,
     val oem: OemVendor,
+    val hardwareTier: HardwareTier,
+    val totalRamGb: Float,
+    val socModel: String,
     val supportsPerAppDownscale: Boolean,
     val supportsGameManager: Boolean,
     val supportsWirelessPairing: Boolean,
@@ -38,7 +52,10 @@ data class DeviceCapabilities(
             manufacturer: String = Build.MANUFACTURER ?: "",
             brand: String = Build.BRAND ?: "",
             model: String = Build.MODEL ?: "",
-            refreshRates: List<Int> = listOf(60)
+            refreshRates: List<Int> = listOf(60),
+            totalRamGb: Float = 8f,
+            cpuCores: Int = 8,
+            socModel: String = ""
         ): DeviceCapabilities {
             val combined = "$manufacturer $brand".lowercase()
             val oem = when {
@@ -49,11 +66,21 @@ data class DeviceCapabilities(
                 else -> OemVendor.GENERIC
             }
             val cleanRates = refreshRates.distinct().sorted().ifEmpty { listOf(60) }
+            val maxHz = cleanRates.maxOrNull() ?: 60
+            val tier = SmartModeEngine.classifyHardwareTier(
+                totalRamGb = totalRamGb,
+                cpuCores = cpuCores,
+                maxRefreshRateHz = maxHz,
+                socModel = socModel
+            )
             return DeviceCapabilities(
                 sdkInt = sdkInt,
                 androidRelease = release,
                 deviceLabel = listOf(brand, model).filter { it.isNotBlank() }.distinct().joinToString(" ").ifBlank { "Android" },
                 oem = oem,
+                hardwareTier = tier,
+                totalRamGb = totalRamGb,
+                socModel = socModel,
                 supportsPerAppDownscale = sdkInt >= Build.VERSION_CODES.S, // Android 12+
                 supportsGameManager = sdkInt >= Build.VERSION_CODES.S,     // Android 12+
                 supportsWirelessPairing = sdkInt >= Build.VERSION_CODES.R, // Android 11+
@@ -120,6 +147,7 @@ enum class LaunchPerfMode(val label: String, val description: String) {
 data class AppProfile(
     val packageName: String,
     val appLabel: String,
+    val smartMode: SmartProfileMode = SmartProfileMode.AUTO,
     val downscale: DownscalePreset = DownscalePreset.ORIGINAL,
     val fpsTarget: FpsTarget = FpsTarget.DEFAULT,
     val launchPerfMode: LaunchPerfMode = LaunchPerfMode.COOL_MATCH_HZ,
@@ -129,7 +157,10 @@ data class AppProfile(
     val lastCompiledAtMs: Long? = null
 ) {
     val hasActiveOverride: Boolean
-        get() = downscale != DownscalePreset.ORIGINAL || fpsTarget != FpsTarget.DEFAULT
+        get() = lastAppliedAtMs != null && (
+            smartMode != SmartProfileMode.NORMAL &&
+                (smartMode != SmartProfileMode.CUSTOM || downscale != DownscalePreset.ORIGINAL || fpsTarget != FpsTarget.DEFAULT)
+            )
 }
 
 data class InstalledAppInfo(

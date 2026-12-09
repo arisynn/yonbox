@@ -4,8 +4,12 @@ import android.content.Context
 import android.content.Intent
 import id.yonbox.app.data.AppProfile
 import id.yonbox.app.data.DeviceCapabilities
+import id.yonbox.app.data.DeviceTelemetry
+import id.yonbox.app.data.DownscalePreset
+import id.yonbox.app.data.FpsTarget
 import id.yonbox.app.data.LaunchPerfMode
 import id.yonbox.app.data.ProfileRepository
+import id.yonbox.app.data.SmartProfileMode
 import id.yonbox.app.service.SessionNotificationHelper
 import id.yonbox.app.shell.ExecResult
 import id.yonbox.app.shell.HybridCommandExecutor
@@ -28,26 +32,48 @@ class ToolboxController(
     val capabilities: DeviceCapabilities
 ) {
 
-    suspend fun applyProfile(profile: AppProfile, launchAfter: Boolean = false): ActionOutcome {
+    suspend fun applyProfile(
+        profile: AppProfile,
+        telemetry: DeviceTelemetry,
+        launchAfter: Boolean = false
+    ): ActionOutcome {
+        val resolved = SmartModeEngine.resolve(profile, capabilities, telemetry)
+        val effectiveProfile = profile.copy(
+            downscale = resolved.downscale,
+            fpsTarget = resolved.fpsTarget,
+            launchPerfMode = resolved.launchPerfMode,
+            cleanBackgroundOnLaunch = resolved.cleanBackground,
+            enableDndOnLaunch = resolved.enableDnd
+        )
         repository.upsertProfile(profile)
 
         val steps = mutableListOf<String>()
-        if (capabilities.supportsPerAppDownscale || capabilities.supportsGameManager) {
-            steps += CommandBuilder.buildApplyPerAppProfile(profile, capabilities)
-        }
-
-        if (launchAfter) {
-            val targetHz = if (profile.fpsTarget.fps > 0) profile.fpsTarget.fps else (capabilities.supportedRefreshRates.maxOrNull() ?: 60)
-            when (profile.launchPerfMode) {
-                LaunchPerfMode.COOL_MATCH_HZ -> steps += CommandBuilder.buildSessionCoolLockHz(targetHz, capabilities)
-                LaunchPerfMode.WILD_BOOST -> steps += CommandBuilder.buildSessionWildBoost(targetHz, capabilities)
-                LaunchPerfMode.NONE -> Unit
+        if (profile.smartMode == SmartProfileMode.NORMAL) {
+            steps += CommandBuilder.buildResetPerAppProfile(profile.packageName, capabilities)
+            if (launchAfter) {
+                steps += CommandBuilder.buildRestoreSessionNormal(capabilities)
             }
-            if (profile.cleanBackgroundOnLaunch) {
-                steps += CommandBuilder.buildCleanBackgroundCommand(profile.packageName, repository.whitelist.value)
+        } else {
+            if (capabilities.supportsPerAppDownscale || capabilities.supportsGameManager) {
+                steps += CommandBuilder.buildApplyPerAppProfile(effectiveProfile, capabilities)
             }
-            if (profile.enableDndOnLaunch) {
-                steps += CommandBuilder.buildFocusDndCommand(true)
+            if (launchAfter) {
+                val targetHz = if (resolved.fpsTarget.fps > 0) {
+                    resolved.fpsTarget.fps
+                } else {
+                    capabilities.supportedRefreshRates.maxOrNull() ?: 60
+                }
+                when (resolved.launchPerfMode) {
+                    LaunchPerfMode.COOL_MATCH_HZ -> steps += CommandBuilder.buildSessionCoolLockHz(targetHz, capabilities)
+                    LaunchPerfMode.WILD_BOOST -> steps += CommandBuilder.buildSessionWildBoost(targetHz, capabilities)
+                    LaunchPerfMode.NONE -> Unit
+                }
+                if (resolved.cleanBackground) {
+                    steps += CommandBuilder.buildCleanBackgroundCommand(profile.packageName, repository.whitelist.value)
+                }
+                if (resolved.enableDnd) {
+                    steps += CommandBuilder.buildFocusDndCommand(true)
+                }
             }
         }
 
@@ -58,24 +84,34 @@ class ToolboxController(
             return ActionOutcome(false, res.output.ifBlank { "Gagal menjalankan perintah (${res.exitCode})" })
         }
 
-        repository.markApplied(profile.packageName, System.currentTimeMillis())
+        repository.markApplied(
+            profile.packageName,
+            if (profile.smartMode == SmartProfileMode.NORMAL) null else System.currentTimeMillis()
+        )
 
         if (launchAfter) {
-            if (profile.launchPerfMode != LaunchPerfMode.NONE || profile.enableDndOnLaunch) {
+            if (profile.smartMode != SmartProfileMode.NORMAL &&
+                (resolved.launchPerfMode != LaunchPerfMode.NONE || resolved.enableDnd)
+            ) {
                 SessionNotificationHelper.showActiveSession(
                     appContext,
                     profile.appLabel,
                     profile.packageName,
-                    profile.downscale.shortLabel,
-                    profile.fpsTarget.label
+                    "${profile.smartMode.label} · ${resolved.downscale.shortLabel}",
+                    resolved.fpsTarget.label
                 )
+            } else if (profile.smartMode == SmartProfileMode.NORMAL) {
+                SessionNotificationHelper.dismiss(appContext)
             }
             launchPackage(profile.packageName)
-            return ActionOutcome(true, "${profile.appLabel} siap (${profile.downscale.shortLabel} · ${profile.fpsTarget.label})")
+            return ActionOutcome(true, "${profile.appLabel} (${resolved.reason})")
         }
 
-        val reopenHint = "Buka ulang ${profile.appLabel} agar skala baru aktif."
-        return ActionOutcome(true, "Profil permanen disimpan! $reopenHint")
+        return if (profile.smartMode == SmartProfileMode.NORMAL) {
+            ActionOutcome(true, "${profile.appLabel} diset ke Normal (bawaan HP).")
+        } else {
+            ActionOutcome(true, "${profile.appLabel} siap · ${resolved.reason}")
+        }
     }
 
     suspend fun resetProfile(profile: AppProfile): ActionOutcome {
@@ -85,12 +121,13 @@ class ToolboxController(
             return ActionOutcome(false, res.output.ifBlank { "Gagal reset profil." })
         }
         val reset = profile.copy(
-            downscale = id.yonbox.app.data.DownscalePreset.ORIGINAL,
-            fpsTarget = id.yonbox.app.data.FpsTarget.DEFAULT,
+            smartMode = SmartProfileMode.NORMAL,
+            downscale = DownscalePreset.ORIGINAL,
+            fpsTarget = FpsTarget.DEFAULT,
             lastAppliedAtMs = null
         )
         repository.upsertProfile(reset)
-        return ActionOutcome(true, "${profile.appLabel} dikembalikan ke normal (100% · Default FPS).")
+        return ActionOutcome(true, "${profile.appLabel} dikembalikan ke Normal (bawaan HP).")
     }
 
     suspend fun optimizeArt(profile: AppProfile): ActionOutcome {
