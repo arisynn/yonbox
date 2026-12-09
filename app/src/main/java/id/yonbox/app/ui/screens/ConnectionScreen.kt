@@ -371,29 +371,7 @@ fun ConnectionScreen(vm: YonboxViewModel) {
             }
         }
 
-        // 4. Device Capabilities Card
-        item {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Kompatibilitas Perangkat", style = MaterialTheme.typography.titleSmall)
-                    Text("${caps.deviceLabel} · ${caps.oem.displayName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Android ${caps.androidRelease} (API ${caps.sdkInt}) · Layar: ${caps.supportedRefreshRates.joinToString("/") { "${it}Hz" }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        MinimalBadge("Per-App Scale & FPS", isSuccess = caps.supportsPerAppDownscale)
-                        MinimalBadge("Wireless Pairing", isSuccess = caps.supportsWirelessPairing)
-                        MinimalBadge("Thermal Headroom", isSuccess = caps.supportsThermalHeadroom)
-                        MinimalBadge("ART & Cleaner", isSuccess = true)
-                    }
-                }
-            }
-        }
-
-        // 5. Transparent OS Command Log
+        // 4. Transparent OS Command Log
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),

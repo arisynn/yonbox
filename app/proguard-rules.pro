@@ -16,7 +16,7 @@
 -keep class org.bouncycastle.** { *; }
 -dontwarn org.bouncycastle.**
 
-# Keep Kotlinx Serialization models
+# Keep Kotlinx Serialization models (data + update DTOs)
 -keepattributes *Annotation*, InnerClasses
 -keepclassmembers class id.yonbox.app.data.** {
     *** Companion;
@@ -24,3 +24,4 @@
 -keepclasseswithmembers class id.yonbox.app.data.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+-keep class id.yonbox.app.update.** { *; }

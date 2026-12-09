@@ -2,19 +2,18 @@ package id.yonbox.app
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
-import android.graphics.Color as AndroidColor
-import androidx.activity.SystemBarStyle
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.runtime.SideEffect
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,13 +32,16 @@ import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -47,12 +49,16 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,11 +68,15 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import id.yonbox.app.data.ThemeMode
 import id.yonbox.app.shell.ActiveBackend
+import id.yonbox.app.ui.UpdateUiState
 import id.yonbox.app.ui.YonboxViewModel
 import id.yonbox.app.ui.components.YonboxAnimatedLogo
+import id.yonbox.app.ui.screens.AboutSheetContent
 import id.yonbox.app.ui.screens.ConnectionScreen
+import id.yonbox.app.ui.screens.ForceUpdateScreen
 import id.yonbox.app.ui.screens.SessionScreen
 import id.yonbox.app.ui.screens.TargetAppsScreen
+import id.yonbox.app.ui.screens.YonboxSplashScreen
 import id.yonbox.app.ui.theme.YonboxColors
 import id.yonbox.app.ui.theme.YonboxTheme
 
@@ -99,9 +109,15 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
             YonboxTheme(themeMode = themeMode) {
-                YonboxRoot(vm = viewModel)
+                YonboxAppShell(vm = viewModel)
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.checkForUpdatesIfDue()
+        viewModel.refreshInstalledApps()
     }
 
     private fun requestPostNotificationsIfNeeded() {
@@ -118,8 +134,31 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+private fun YonboxAppShell(vm: YonboxViewModel) {
+    var splashDone by rememberSaveable { mutableStateOf(false) }
+    val updateState by vm.updateState.collectAsState()
+
+    when {
+        !splashDone -> {
+            YonboxSplashScreen(onFinished = { splashDone = true })
+        }
+        updateState is UpdateUiState.ForceUpdateRequired -> {
+            ForceUpdateScreen(
+                state = updateState as UpdateUiState.ForceUpdateRequired,
+                onDownloadAndInstall = { vm.downloadAndInstallUpdate() }
+            )
+        }
+        else -> {
+            YonboxRoot(vm = vm)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun YonboxRoot(vm: YonboxViewModel) {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var showAbout by remember { mutableStateOf(false) }
     val activeBackend by vm.activeBackend.collectAsState()
     val themeMode by vm.themeMode.collectAsState()
     val isBusy by vm.isBusy.collectAsState()
@@ -145,11 +184,11 @@ private fun YonboxRoot(vm: YonboxViewModel) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     YonboxAnimatedLogo(
-                        size = 34.dp,
+                        size = 30.dp,
                         isActive = activeBackend != ActiveBackend.NONE
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -160,7 +199,7 @@ private fun YonboxRoot(vm: YonboxViewModel) {
                         modifier = Modifier.weight(1f)
                     )
 
-                    // Compact Hybrid Connection Status Pill
+                    // Compact Hybrid Connection Dot Pill
                     val connected = activeBackend != ActiveBackend.NONE
                     Surface(
                         shape = RoundedCornerShape(999.dp),
@@ -174,9 +213,9 @@ private fun YonboxRoot(vm: YonboxViewModel) {
                             .clickable { selectedTab = 2 }
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Box(
                                 modifier = Modifier
@@ -185,17 +224,15 @@ private fun YonboxRoot(vm: YonboxViewModel) {
                                     .background(if (connected) YonboxColors.Emerald else YonboxColors.Amber)
                             )
                             Text(
-                                text = activeBackend.label,
+                                text = if (connected) activeBackend.label else "Offline",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (connected) YonboxColors.Emerald else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(4.dp))
-
-                    // Minimalist Light / Dark / System Toggle
-                    IconButton(onClick = { vm.cycleThemeMode() }) {
+                    // Theme Toggle
+                    IconButton(onClick = { vm.cycleThemeMode() }, modifier = Modifier.size(38.dp)) {
                         Icon(
                             imageVector = when (themeMode) {
                                 ThemeMode.SYSTEM -> Icons.Outlined.BrightnessAuto
@@ -204,7 +241,17 @@ private fun YonboxRoot(vm: YonboxViewModel) {
                             },
                             contentDescription = "Tema: ${themeMode.label}",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+
+                    // About / Tentang Icon
+                    IconButton(onClick = { showAbout = true }, modifier = Modifier.size(38.dp)) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = "Tentang Yonbox",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
@@ -233,7 +280,7 @@ private fun YonboxRoot(vm: YonboxViewModel) {
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
                     icon = { Icon(Icons.Outlined.Apps, contentDescription = null) },
-                    label = { Text("Target") }
+                    label = { Text("Beranda") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
@@ -260,6 +307,17 @@ private fun YonboxRoot(vm: YonboxViewModel) {
                 1 -> SessionScreen(vm = vm)
                 else -> ConnectionScreen(vm = vm)
             }
+        }
+    }
+
+    if (showAbout) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showAbout = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            AboutSheetContent(vm = vm)
         }
     }
 }

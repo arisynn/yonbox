@@ -15,8 +15,12 @@ android {
         applicationId = "id.yonbox.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 10
+        versionName = "0.1.0-beta.1"
+
+        buildConfigField("String", "GITHUB_OWNER", "\"arisynn\"")
+        buildConfigField("String", "GITHUB_REPO", "\"yonbox\"")
+        buildConfigField("boolean", "IS_BETA", "true")
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")

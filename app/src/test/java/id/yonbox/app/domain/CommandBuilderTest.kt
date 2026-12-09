@@ -119,4 +119,12 @@ class CommandBuilderTest {
         assertEquals(840, h35)
         assertEquals(88, DownscalePreset.P35.gpuPixelSavingsPercent())
     }
+
+    @Test
+    fun autoDetectKnownGameExcludesPlayGamesLauncher() {
+        assertTrue(id.yonbox.app.data.ProfileRepository.isKnownGamePackage("com.mobile.legends"))
+        assertTrue(id.yonbox.app.data.ProfileRepository.isKnownGamePackage("com.game.silksong"))
+        assertTrue(id.yonbox.app.data.ProfileRepository.isKnownGamePackage("jp.konami.pesam"))
+        assertFalse(id.yonbox.app.data.ProfileRepository.isKnownGamePackage("com.google.android.play.games"))
+    }
 }

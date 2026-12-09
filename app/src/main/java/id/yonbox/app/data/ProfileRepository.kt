@@ -25,6 +25,9 @@ class ProfileRepository(private val appContext: Context) {
     private val _profiles = MutableStateFlow<List<AppProfile>>(loadProfiles())
     val profiles: StateFlow<List<AppProfile>> = _profiles.asStateFlow()
 
+    private val _hiddenPackages = MutableStateFlow<Set<String>>(loadHiddenPackages())
+    val hiddenPackages: StateFlow<Set<String>> = _hiddenPackages.asStateFlow()
+
     private val _whitelist = MutableStateFlow<Set<String>>(loadWhitelist())
     val whitelist: StateFlow<Set<String>> = _whitelist.asStateFlow()
 
@@ -45,6 +48,7 @@ class ProfileRepository(private val appContext: Context) {
     }
 
     fun upsertProfile(profile: AppProfile) {
+        unhidePackage(profile.packageName)
         val current = _profiles.value.toMutableList()
         val idx = current.indexOfFirst { it.packageName == profile.packageName }
         if (idx >= 0) {
@@ -71,6 +75,30 @@ class ProfileRepository(private val appContext: Context) {
             if (it.packageName == packageName) it.copy(lastCompiledAtMs = timestampMs) else it
         }
         saveProfiles(current)
+    }
+
+    private fun loadHiddenPackages(): Set<String> {
+        val raw = prefs.getString(KEY_HIDDEN, null) ?: return emptySet()
+        return runCatching { json.decodeFromString<Set<String>>(raw) }.getOrDefault(emptySet())
+    }
+
+    fun hidePackage(packageName: String) {
+        val updated = _hiddenPackages.value + packageName
+        _hiddenPackages.value = updated
+        prefs.edit().putString(KEY_HIDDEN, json.encodeToString(updated)).apply()
+        removeProfile(packageName)
+    }
+
+    fun unhidePackage(packageName: String) {
+        if (!_hiddenPackages.value.contains(packageName)) return
+        val updated = _hiddenPackages.value - packageName
+        _hiddenPackages.value = updated
+        prefs.edit().putString(KEY_HIDDEN, json.encodeToString(updated)).apply()
+    }
+
+    fun clearHiddenPackages() {
+        _hiddenPackages.value = emptySet()
+        prefs.edit().remove(KEY_HIDDEN).apply()
     }
 
     private fun loadWhitelist(): Set<String> {
@@ -134,6 +162,7 @@ class ProfileRepository(private val appContext: Context) {
     }
 
     private fun isLikelyGame(pkg: String, appInfo: ApplicationInfo?): Boolean {
+        if (pkg in EXCLUDED_NON_GAMES) return false
         if (appInfo != null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && appInfo.category == ApplicationInfo.CATEGORY_GAME) {
                 return true
@@ -143,12 +172,12 @@ class ProfileRepository(private val appContext: Context) {
                 return true
             }
         }
-        val lower = pkg.lowercase()
-        return KNOWN_GAME_HINTS.any { lower.contains(it) }
+        return isKnownGamePackage(pkg)
     }
 
     companion object {
         private const val KEY_PROFILES = "profiles_json"
+        private const val KEY_HIDDEN = "hidden_pkgs_json"
         private const val KEY_WHITELIST = "whitelist_json"
         private const val KEY_THEME = "theme_mode"
         private const val KEY_BACKEND = "backend_pref"
@@ -161,15 +190,32 @@ class ProfileRepository(private val appContext: Context) {
 
         val DEFAULT_WHITELIST = PROTECTED_PACKAGES + setOf(
             "com.spotify.music",
+            "com.yonzmusic.app",
             "com.google.android.apps.youtube.music",
             "app.revanced.android.apps.youtube.music",
+            "app.morphe.android.apps.youtube.music",
             "com.termux"
+        )
+
+        val EXCLUDED_NON_GAMES = setOf(
+            "com.google.android.play.games",
+            "com.valvesoftware.android.steam.community",
+            "com.nova.peshub22",
+            "com.antutu.benchmark.full"
         )
 
         private val KNOWN_GAME_HINTS = listOf(
             "mobile.legends", "tencent.ig", "pubg", "mihoyo", "genshin", "honkai",
-            "garena", "supercell", "konami", "mojang", "minecraft", "winlator",
-            "riotgames", "activision", "ea.gp", "gameloft", "game", "roblox"
+            "wuthering", "kurogame", "garena", "supercell", "konami.pesam", "mojang",
+            "minecraft", "winlator", "egggame", "silksong", "miniclip", "mekorama",
+            "shatteredpixel", "mindustry", "com.chess", "petkingdom", "onetmatch3",
+            "animalconnect", "riotgames", "activision", "ea.gp", "gameloft", "roblox"
         )
+
+        fun isKnownGamePackage(pkg: String): Boolean {
+            if (pkg in EXCLUDED_NON_GAMES) return false
+            val lower = pkg.lowercase()
+            return KNOWN_GAME_HINTS.any { lower.contains(it) }
+        }
     }
 }

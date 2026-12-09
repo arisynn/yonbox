@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.os.BatteryManager
 import android.os.Build
@@ -21,18 +22,37 @@ import id.yonbox.app.data.ThemeMode
 import id.yonbox.app.domain.ActionOutcome
 import id.yonbox.app.shell.ActiveBackend
 import id.yonbox.app.shell.BackendPreference
+import id.yonbox.app.update.ReleaseUpdateInfo
+import id.yonbox.app.update.UpdateCheckResult
+import id.yonbox.app.update.UpdateChecker
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
+import java.security.MessageDigest
 import kotlin.math.roundToInt
+
+sealed interface UpdateUiState {
+    data object Idle : UpdateUiState
+    data object Checking : UpdateUiState
+    data class UpToDate(val note: String) : UpdateUiState
+    data class ForceUpdateRequired(
+        val info: ReleaseUpdateInfo,
+        val isDownloading: Boolean = false,
+        val downloadedBytes: Long = 0L,
+        val totalBytes: Long = 0L,
+        val downloadedApk: File? = null,
+        val errorMessage: String? = null
+    ) : UpdateUiState
+}
 
 class YonboxViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -45,10 +65,13 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
     val capabilities = controller.capabilities
 
     val profiles = repository.profiles
+    val hiddenPackages = repository.hiddenPackages
     val whitelist = repository.whitelist
     val themeMode = repository.themeMode
     val backendPreference = hybrid.preference
     val logs = hybrid.logs
+
+    val signingSha256: String by lazy { readAppSigningSha256() }
 
     val activeBackend: StateFlow<ActiveBackend> = combine(
         shizuku.state,
@@ -61,6 +84,42 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
     private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
     val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
 
+    /**
+     * Merged Home list: explicitly saved/pinned profiles + auto-detected installed games
+     * (excluding user-hidden packages), with actively tuned apps prioritized at the top.
+     */
+    val homeApps: StateFlow<List<AppProfile>> = combine(
+        profiles,
+        _installedApps,
+        hiddenPackages
+    ) { saved, installed, hidden ->
+        val installedByPkg = installed.associateBy { it.packageName }
+        val savedByPkg = saved.associateBy { it.packageName }
+
+        val merged = LinkedHashMap<String, AppProfile>()
+        // 1. Saved profiles that are still installed
+        for (p in saved) {
+            if (p.packageName in installedByPkg && p.packageName !in hidden) {
+                merged[p.packageName] = p.copy(appLabel = installedByPkg[p.packageName]?.label ?: p.appLabel)
+            }
+        }
+        // 2. Auto-detected installed games not yet in saved profiles
+        for (appInfo in installed) {
+            if (appInfo.isGame && appInfo.packageName !in hidden && appInfo.packageName !in merged) {
+                merged[appInfo.packageName] = AppProfile(
+                    packageName = appInfo.packageName,
+                    appLabel = appInfo.label
+                )
+            }
+        }
+
+        merged.values.sortedWith(
+            compareByDescending<AppProfile> { it.hasActiveOverride }
+                .thenByDescending { it.packageName in savedByPkg }
+                .thenBy { it.appLabel.lowercase() }
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     private val _telemetry = MutableStateFlow(readInitialDisplayTelemetry())
     val telemetry: StateFlow<DeviceTelemetry> = _telemetry.asStateFlow()
 
@@ -72,6 +131,11 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _focusDndActive = MutableStateFlow(false)
     val focusDndActive: StateFlow<Boolean> = _focusDndActive.asStateFlow()
+
+    private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
+    val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
+
+    private var lastUpdateCheckMs: Long = 0L
 
     private val _events = MutableSharedFlow<ActionOutcome>(extraBufferCapacity = 8)
     val events: SharedFlow<ActionOutcome> = _events.asSharedFlow()
@@ -104,6 +168,7 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         registerBatteryReceiver()
         refreshInstalledApps()
         wirelessAdb.startMdnsDiscovery()
+        checkForUpdates(force = true, silent = true)
     }
 
     private fun registerBatteryReceiver() {
@@ -129,6 +194,99 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun checkForUpdatesIfDue() {
+        val now = System.currentTimeMillis()
+        if (_updateState.value is UpdateUiState.ForceUpdateRequired) return
+        if (now - lastUpdateCheckMs >= UPDATE_CHECK_INTERVAL_MS) {
+            checkForUpdates(force = false, silent = true)
+        }
+    }
+
+    fun checkForUpdates(force: Boolean = true, silent: Boolean = false) {
+        if (!force && _updateState.value is UpdateUiState.Checking) return
+        lastUpdateCheckMs = System.currentTimeMillis()
+        viewModelScope.launch {
+            if (!silent) _updateState.value = UpdateUiState.Checking
+            when (val res = UpdateChecker.checkLatestRelease()) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    _updateState.value = UpdateUiState.ForceUpdateRequired(info = res.info)
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    _updateState.value = UpdateUiState.UpToDate("Versi terbaru sudah terpasang")
+                    if (!silent) _events.tryEmit(ActionOutcome(true, "Yonbox sudah versi terbaru."))
+                }
+                is UpdateCheckResult.UnavailableOrPrivate -> {
+                    _updateState.value = UpdateUiState.UpToDate("Kanal Beta (belum ada rilis publik)")
+                    if (!silent) _events.tryEmit(ActionOutcome(true, "Kanal Beta aktif — belum ada rilis publik terbaru."))
+                }
+                is UpdateCheckResult.Error -> {
+                    if (!silent) {
+                        _updateState.value = UpdateUiState.UpToDate("Gagal cek pembaruan")
+                        _events.tryEmit(ActionOutcome(false, "Gagal cek pembaruan: ${res.message}"))
+                    }
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val current = _updateState.value as? UpdateUiState.ForceUpdateRequired ?: return
+        if (current.isDownloading) return
+
+        // If already downloaded, launch installer immediately
+        current.downloadedApk?.takeIf { it.exists() }?.let { file ->
+            installOrRequestPermission(file)
+            return
+        }
+
+        val url = current.info.apkDownloadUrl
+        if (url.isNullOrBlank()) {
+            _updateState.value = current.copy(errorMessage = "File APK belum tersedia di rilis. Gunakan tombol Buka di Browser.")
+            return
+        }
+
+        viewModelScope.launch {
+            _updateState.value = current.copy(isDownloading = true, downloadedBytes = 0L, totalBytes = current.info.apkSizeBytes, errorMessage = null)
+            val result = UpdateChecker.downloadApk(app, url) { done, total ->
+                _updateState.update { state ->
+                    if (state is UpdateUiState.ForceUpdateRequired) {
+                        state.copy(downloadedBytes = done, totalBytes = if (total > 0) total else state.totalBytes)
+                    } else state
+                }
+            }
+            result.fold(
+                onSuccess = { apkFile ->
+                    _updateState.update { state ->
+                        if (state is UpdateUiState.ForceUpdateRequired) {
+                            state.copy(isDownloading = false, downloadedApk = apkFile, errorMessage = null)
+                        } else state
+                    }
+                    installOrRequestPermission(apkFile)
+                },
+                onFailure = { err ->
+                    _updateState.update { state ->
+                        if (state is UpdateUiState.ForceUpdateRequired) {
+                            state.copy(isDownloading = false, errorMessage = err.message ?: "Gagal mengunduh APK")
+                        } else state
+                    }
+                }
+            )
+        }
+    }
+
+    private fun installOrRequestPermission(apkFile: File) {
+        if (!UpdateChecker.canRequestPackageInstalls(app)) {
+            UpdateChecker.openUnknownSourcesSettings(app)
+            _updateState.update { state ->
+                if (state is UpdateUiState.ForceUpdateRequired) {
+                    state.copy(errorMessage = "Izinkan 'Pasang aplikasi tidak dikenal' untuk Yonbox, lalu tap Pasang lagi.")
+                } else state
+            }
+            return
+        }
+        UpdateChecker.launchApkInstaller(app, apkFile)
+    }
+
     fun cycleThemeMode() {
         val next = when (themeMode.value) {
             ThemeMode.SYSTEM -> ThemeMode.DARK
@@ -138,16 +296,13 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         repository.setThemeMode(next)
     }
 
-    fun setThemeMode(mode: ThemeMode) {
-        repository.setThemeMode(mode)
-    }
-
     fun setBackendPreference(pref: BackendPreference) {
         repository.setBackendPreference(pref)
         hybrid.setPreference(pref)
     }
 
     fun addTargetApp(appInfo: InstalledAppInfo) {
+        repository.unhidePackage(appInfo.packageName)
         val existing = profiles.value.any { it.packageName == appInfo.packageName }
         if (!existing) {
             repository.upsertProfile(
@@ -159,12 +314,17 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun removeTargetApp(packageName: String) {
-        repository.removeProfile(packageName)
+    fun hideFromHome(packageName: String) {
+        repository.hidePackage(packageName)
+    }
+
+    fun restoreHiddenGames() {
+        repository.clearHiddenPackages()
+        _events.tryEmit(ActionOutcome(true, "Semua game tersembunyi ditampilkan kembali."))
     }
 
     fun applyProfile(profile: AppProfile, launchAfter: Boolean) = runBusy(
-        if (launchAfter) "Menerapkan & membuka ${profile.appLabel}..." else "Menerapkan profil ${profile.appLabel}..."
+        if (launchAfter) "Membuka ${profile.appLabel}..." else "Menerapkan profil ${profile.appLabel}..."
     ) {
         val outcome = controller.applyProfile(profile, launchAfter)
         if (outcome.success && launchAfter && profile.enableDndOnLaunch) {
@@ -178,7 +338,7 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         controller.resetProfile(profile)
     }
 
-    fun optimizeArt(profile: AppProfile) = runBusy("Optimasi ART Anti-Stutter ${profile.appLabel}...") {
+    fun optimizeArt(profile: AppProfile) = runBusy("Optimasi ART ${profile.appLabel}...") {
         controller.optimizeArt(profile)
     }
 
@@ -310,5 +470,24 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
             val longSide = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(640)
             Triple(shortSide, longSide, hz)
         }.getOrDefault(Triple(1080, 2400, 60))
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readAppSigningSha256(): String {
+        return runCatching {
+            val sigBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val info = app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+            } else {
+                val info = app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_SIGNATURES)
+                info.signatures?.firstOrNull()?.toByteArray()
+            } ?: return "Unavailable"
+            val digest = MessageDigest.getInstance("SHA-256").digest(sigBytes)
+            digest.joinToString(":") { "%02X".format(it) }
+        }.getOrDefault("Unavailable")
+    }
+
+    companion object {
+        private const val UPDATE_CHECK_INTERVAL_MS = 5L * 60L * 1000L // 5 minutes
     }
 }

@@ -86,3 +86,20 @@ jobs:
           name: yonbox-apks
           path: dist/
           retention-days: 30
+
+      - name: Publish GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          PRERELEASE_FLAG=""
+          if echo "$TAG" | grep -qiE '(alpha|beta|rc)'; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          gh release create "$TAG" \
+            dist/Yonbox-release.apk \
+            dist/sha256sums.txt \
+            --title "Yonbox $TAG" \
+            --generate-notes \
+            $PRERELEASE_FLAG

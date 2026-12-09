@@ -32,16 +32,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -90,160 +90,175 @@ fun TargetAppsScreen(
     vm: YonboxViewModel,
     onOpenConnection: () -> Unit
 ) {
-    val profiles by vm.profiles.collectAsState()
+    val homeApps by vm.homeApps.collectAsState()
     val installedApps by vm.installedApps.collectAsState()
+    val hiddenPackages by vm.hiddenPackages.collectAsState()
     val telemetry by vm.telemetry.collectAsState()
     val activeBackend by vm.activeBackend.collectAsState()
     val isBusy by vm.isBusy.collectAsState()
     val caps = vm.capabilities
 
     var showPicker by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
     var editingProfile by remember { mutableStateOf<AppProfile?>(null) }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Minimalist Anti-Ban & Capability Strip
+    val displayedApps = remember(homeApps, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) homeApps
+        else homeApps.filter { it.appLabel.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Minimal connection prompt ONLY when disconnected
+        if (activeBackend == ActiveBackend.NONE) {
             item {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                    onClick = onOpenConnection,
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Shield,
-                            contentDescription = null,
-                            tint = YonboxColors.Emerald,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Anti-Ban · Khusus App Target",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (caps.supportsPerAppDownscale) {
-                                    "Murni OS API (Android ${caps.androidRelease}) · Home & app lain tetap asli"
-                                } else {
-                                    "Android ${caps.androidRelease}: ART Anti-Stutter, Lock Hz & Cleaner siap (Scale/FPS butuh Android 12+)"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (activeBackend == ActiveBackend.NONE) {
-                item {
-                    Surface(
-                        onClick = onOpenConnection,
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Hubungkan Shizuku atau Wireless ADB",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Tap untuk setup 1× di tab Koneksi",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(
-                                text = "Buka →",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (profiles.isEmpty()) {
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 36.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        YonboxAnimatedLogo(
-                            size = 96.dp,
-                            isActive = activeBackend != ActiveBackend.NONE,
-                            showContainerBg = true
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
                         Text(
-                            text = "Belum ada app target",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Tambahkan game pilihanmu untuk mengatur Scale Lock, FPS Lock (60/90/120), dan Anti-Stutter tanpa mengubah tampilan HP.",
+                            text = "Hubungkan Shizuku / Wireless ADB",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 24.dp),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
                         )
-                        Spacer(modifier = Modifier.height(20.dp))
-                        Button(
-                            onClick = { showPicker = true },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Tambah Game / App")
-                        }
+                        Text(
+                            text = "Atur →",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
-            } else {
-                items(profiles, key = { it.packageName }) { profile ->
-                    TargetProfileCard(
-                        profile = profile,
-                        baseWidth = telemetry.displayWidth,
-                        baseHeight = telemetry.displayHeight,
-                        enabled = !isBusy,
-                        onLaunch = { vm.applyProfile(profile, launchAfter = true) },
-                        onEdit = { editingProfile = profile },
-                        onOptimizeArt = { vm.optimizeArt(profile) },
-                        onReset = { vm.resetProfile(profile) }
+            }
+        }
+
+        // Minimalist Header Row
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Game & App (${homeApps.size})",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = "Terdeteksi otomatis · Tap untuk atur",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
-                item {
-                    OutlinedButton(
-                        onClick = { showPicker = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                if (homeApps.size > 4) {
+                    IconButton(
+                        onClick = {
+                            showSearch = !showSearch
+                            if (!showSearch) searchQuery = ""
+                        },
+                        modifier = Modifier.size(36.dp)
                     ) {
-                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Tambah App Target Lain")
+                        Icon(
+                            imageVector = if (showSearch) Icons.Outlined.Close else Icons.Outlined.Search,
+                            contentDescription = "Cari",
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(4.dp))
+
+                FilledTonalButton(
+                    onClick = { showPicker = true },
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("App", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+
+        if (showSearch) {
+            item {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Cari game...") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        if (displayedApps.isEmpty()) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 40.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    YonboxAnimatedLogo(
+                        size = 80.dp,
+                        isActive = activeBackend != ActiveBackend.NONE,
+                        showContainerBg = true
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = if (searchQuery.isNotBlank()) "Tidak ditemukan" else "Belum ada game terdeteksi",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    TextButton(onClick = { showPicker = true }) {
+                        Text("+ Pilih App Manual")
+                    }
+                }
+            }
+        } else {
+            items(displayedApps, key = { it.packageName }) { profile ->
+                MinimalGameRow(
+                    profile = profile,
+                    baseWidth = telemetry.displayWidth,
+                    baseHeight = telemetry.displayHeight,
+                    enabled = !isBusy,
+                    onClickCard = { editingProfile = profile },
+                    onQuickLaunch = { vm.applyProfile(profile, launchAfter = true) }
+                )
+            }
+        }
+
+        if (hiddenPackages.isNotEmpty()) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    TextButton(onClick = { vm.restoreHiddenGames() }) {
+                        Text(
+                            text = "Tampilkan ${hiddenPackages.size} game tersembunyi",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -253,7 +268,7 @@ fun TargetAppsScreen(
     if (showPicker) {
         AppPickerDialog(
             apps = installedApps,
-            alreadyPinned = profiles.map { it.packageName }.toSet(),
+            alreadyVisible = homeApps.map { it.packageName }.toSet(),
             onDismiss = { showPicker = false },
             onSelect = { chosen ->
                 vm.addTargetApp(chosen)
@@ -279,9 +294,17 @@ fun TargetAppsScreen(
                     editingProfile = null
                     vm.applyProfile(updated, launchAfter = launch)
                 },
-                onRemove = {
+                onOptimizeArt = {
                     editingProfile = null
-                    vm.removeTargetApp(profile.packageName)
+                    vm.optimizeArt(profile)
+                },
+                onReset = {
+                    editingProfile = null
+                    vm.resetProfile(profile)
+                },
+                onHide = {
+                    editingProfile = null
+                    vm.hideFromHome(profile.packageName)
                 }
             )
         }
@@ -289,115 +312,80 @@ fun TargetAppsScreen(
 }
 
 @Composable
-private fun TargetProfileCard(
+private fun MinimalGameRow(
     profile: AppProfile,
     baseWidth: Int,
     baseHeight: Int,
     enabled: Boolean,
-    onLaunch: () -> Unit,
-    onEdit: () -> Unit,
-    onOptimizeArt: () -> Unit,
-    onReset: () -> Unit
+    onClickCard: () -> Unit,
+    onQuickLaunch: () -> Unit
 ) {
     val (rw, rh) = profile.downscale.scaledResolution(baseWidth, baseHeight)
-    val savings = profile.downscale.gpuPixelSavingsPercent()
+    val tuned = profile.hasActiveOverride
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        onClick = onClickCard,
+        enabled = enabled,
+        shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (tuned) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline
+        )
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AppIconBitmap(packageName = profile.packageName, size = 42.dp)
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppIconBitmap(packageName = profile.packageName, size = 44.dp)
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = profile.appLabel,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                if (tuned) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        if (profile.downscale != DownscalePreset.ORIGINAL) {
+                            MinimalBadge(
+                                text = "${profile.downscale.shortLabel} · ${rw}×${rh}",
+                                highlighted = true
+                            )
+                        }
+                        if (profile.fpsTarget != FpsTarget.DEFAULT) {
+                            MinimalBadge(
+                                text = profile.fpsTarget.label,
+                                isSuccess = true
+                            )
+                        }
+                    }
+                } else {
                     Text(
-                        text = profile.appLabel,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = profile.packageName,
+                        text = "Bawaan · Tap untuk atur",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-                IconButton(onClick = onEdit, enabled = enabled) {
-                    Icon(Icons.Outlined.Tune, contentDescription = "Atur", modifier = Modifier.size(20.dp))
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
 
-            // Compact Profile Pills
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+            FilledTonalIconButton(
+                onClick = onQuickLaunch,
+                enabled = enabled,
+                modifier = Modifier.size(38.dp)
             ) {
-                MinimalBadge(
-                    text = if (profile.downscale == DownscalePreset.ORIGINAL) {
-                        "Scale Asli"
-                    } else {
-                        "${profile.downscale.shortLabel} · ${rw}×${rh} (-$savings%)"
-                    },
-                    highlighted = profile.downscale != DownscalePreset.ORIGINAL
+                Icon(
+                    imageVector = Icons.Outlined.PlayArrow,
+                    contentDescription = "Apply & Buka",
+                    modifier = Modifier.size(20.dp)
                 )
-                MinimalBadge(
-                    text = profile.fpsTarget.label,
-                    highlighted = profile.fpsTarget != FpsTarget.DEFAULT
-                )
-                if (profile.lastAppliedAtMs != null && profile.hasActiveOverride) {
-                    MinimalBadge(text = "Permanen", isSuccess = true)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = onLaunch,
-                    enabled = enabled,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(vertical = 8.dp, horizontal = 12.dp)
-                ) {
-                    Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Apply & Buka", style = MaterialTheme.typography.labelLarge)
-                }
-
-                FilledTonalButton(
-                    onClick = onOptimizeArt,
-                    enabled = enabled,
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                ) {
-                    Icon(Icons.Outlined.Bolt, contentDescription = "Anti-Stutter ART", modifier = Modifier.size(17.dp))
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text("ART", style = MaterialTheme.typography.labelSmall)
-                }
-
-                IconButton(
-                    onClick = onReset,
-                    enabled = enabled
-                ) {
-                    Icon(
-                        Icons.Outlined.RestartAlt,
-                        contentDescription = "Reset Normal",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
             }
         }
     }
@@ -411,7 +399,9 @@ private fun ProfileEditorSheet(
     baseHeight: Int,
     supportsPerAppScale: Boolean,
     onSaveAndApply: (AppProfile, Boolean) -> Unit,
-    onRemove: () -> Unit
+    onOptimizeArt: () -> Unit,
+    onReset: () -> Unit,
+    onHide: () -> Unit
 ) {
     var downscale by remember { mutableStateOf(initial.downscale) }
     var fpsTarget by remember { mutableStateOf(initial.fpsTarget) }
@@ -426,34 +416,62 @@ private fun ProfileEditorSheet(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .padding(horizontal = 20.dp, vertical = 6.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AppIconBitmap(packageName = initial.packageName, size = 36.dp)
-            Spacer(modifier = Modifier.width(10.dp))
+            AppIconBitmap(packageName = initial.packageName, size = 38.dp)
+            Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(initial.appLabel, style = MaterialTheme.typography.titleMedium)
-                Text(initial.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(initial.appLabel, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(initial.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = onRemove) {
-                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Hapus", tint = MaterialTheme.colorScheme.error)
+            IconButton(onClick = onHide) {
+                Icon(Icons.Outlined.VisibilityOff, contentDescription = "Sembunyikan", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Quick utility actions row (ART & Reset)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            FilledTonalButton(
+                onClick = onOptimizeArt,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(vertical = 8.dp)
+            ) {
+                Icon(Icons.Outlined.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("ART Anti-Stutter", style = MaterialTheme.typography.labelSmall)
+            }
+            OutlinedButton(
+                onClick = onReset,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(vertical = 8.dp)
+            ) {
+                Icon(Icons.Outlined.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Reset Normal", style = MaterialTheme.typography.labelSmall)
             }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Spacer(modifier = Modifier.height(14.dp))
 
         // Lock Scale Section
-        Text("Lock Scale (Per-App · Permanen)", style = MaterialTheme.typography.labelLarge)
-        Spacer(modifier = Modifier.height(4.dp))
+        Text("Lock Scale (Per-App)", style = MaterialTheme.typography.labelLarge)
+        Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = if (supportsPerAppScale) {
                 if (downscale == DownscalePreset.ORIGINAL) {
-                    "Resolusi asli (${baseWidth}×${baseHeight}) · 0% pengurangan GPU"
+                    "Asli (${baseWidth}×${baseHeight})"
                 } else {
                     "Render ${rw}×${rh} (${downscale.approxTag}) · Hemat ~$savings% piksel GPU"
                 }
             } else {
-                "Membutuhkan Android 12+ (HP ini akan melewati setting Scale)"
+                "Membutuhkan Android 12+"
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary
@@ -479,10 +497,10 @@ private fun ProfileEditorSheet(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         // Lock FPS Section
-        Text("Lock Target FPS (Per-App · Permanen)", style = MaterialTheme.typography.labelLarge)
+        Text("Lock FPS (Per-App)", style = MaterialTheme.typography.labelLarge)
         Spacer(modifier = Modifier.height(6.dp))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -498,10 +516,10 @@ private fun ProfileEditorSheet(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         // Launch Performance Mode
-        Text("Mode Layar Saat 'Apply & Buka'", style = MaterialTheme.typography.labelLarge)
+        Text("Mode Layar saat Buka", style = MaterialTheme.typography.labelLarge)
         Spacer(modifier = Modifier.height(6.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             LaunchPerfMode.entries.forEach { mode ->
@@ -512,39 +530,28 @@ private fun ProfileEditorSheet(
                 )
             }
         }
-        Text(
-            text = perfMode.description,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Bersihkan App Lain saat Buka", style = MaterialTheme.typography.bodyMedium)
-                Text("Tutup app lain kecuali game target & whitelist musik", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Bersihkan App Lain", style = MaterialTheme.typography.bodyMedium)
+                Text("Game & whitelist musik tetap aman", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = cleanBg, onCheckedChange = { cleanBg = it })
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Focus DND saat Main", style = MaterialTheme.typography.bodyMedium)
-                Text("Redam pop-up notifikasi biar gak micro-stutter", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Focus DND", style = MaterialTheme.typography.bodyMedium)
+                Text("Redam pop-up notifikasi saat main", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = enableDnd, onCheckedChange = { enableDnd = it })
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
         val updated = initial.copy(
             downscale = downscale,
@@ -563,7 +570,7 @@ private fun ProfileEditorSheet(
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("Simpan & Terapkan")
+                Text("Terapkan")
             }
             Button(
                 onClick = { onSaveAndApply(updated, true) },
@@ -581,15 +588,15 @@ private fun ProfileEditorSheet(
 @Composable
 private fun AppPickerDialog(
     apps: List<InstalledAppInfo>,
-    alreadyPinned: Set<String>,
+    alreadyVisible: Set<String>,
     onDismiss: () -> Unit,
     onSelect: (InstalledAppInfo) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
-    val filtered = remember(apps, query, alreadyPinned) {
+    val filtered = remember(apps, query, alreadyVisible) {
         val q = query.trim().lowercase()
         apps.filter { app ->
-            app.packageName !in alreadyPinned && (
+            app.packageName !in alreadyVisible && (
                 q.isEmpty() || app.label.lowercase().contains(q) || app.packageName.lowercase().contains(q)
             )
         }
@@ -597,13 +604,13 @@ private fun AppPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Pilih App Target") },
+        title = { Text("Tambah App") },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Cari Mobile Legends, PUBG...") },
+                    placeholder = { Text("Cari aplikasi...") },
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
@@ -676,7 +683,7 @@ fun MinimalBadge(
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
             .background(bg)
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .padding(horizontal = 7.dp, vertical = 2.dp)
     ) {
         Text(text = text, style = MaterialTheme.typography.labelSmall, color = fg, fontWeight = FontWeight.Medium)
     }
@@ -699,7 +706,7 @@ fun AppIconBitmap(packageName: String, size: Dp) {
             contentDescription = null,
             modifier = Modifier
                 .size(size)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(11.dp))
         )
     } else {
         Box(

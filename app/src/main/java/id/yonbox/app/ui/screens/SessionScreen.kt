@@ -297,7 +297,9 @@ fun SessionScreen(vm: YonboxViewModel) {
 
                     val quickMusicPackages = listOf(
                         "com.spotify.music" to "Spotify",
+                        "com.yonzmusic.app" to "YonzMusic",
                         "com.google.android.apps.youtube.music" to "YT Music",
+                        "app.morphe.android.apps.youtube.music" to "YT Music Morphe",
                         "app.revanced.android.apps.youtube.music" to "YT Music RVX",
                         "com.whatsapp" to "WhatsApp",
                         "org.telegram.messenger" to "Telegram",
