@@ -20,6 +20,7 @@ import id.yonbox.app.data.DeviceTelemetry
 import id.yonbox.app.data.InstalledAppInfo
 import id.yonbox.app.data.ThemeMode
 import id.yonbox.app.domain.ActionOutcome
+import id.yonbox.app.domain.ConsoleModeOptions
 import id.yonbox.app.service.PairingNotificationService
 import id.yonbox.app.shell.ActiveBackend
 import id.yonbox.app.shell.BackendPreference
@@ -71,6 +72,8 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
     val themeMode = repository.themeMode
     val ultraBattery = repository.ultraBattery
     val ultraKeepPackages = repository.ultraKeepPackages
+    val consoleSnapshot = repository.consoleSnapshot
+    val consoleOptions = repository.consoleOptions
     val logs = hybrid.logs
 
     val signingSha256: String by lazy { readAppSigningSha256() }
@@ -443,6 +446,30 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
 
     fun keepFrozenAppActive(packageName: String) = runBusy("Memindahkan ke Aktif Terus...") {
         controller.keepAppActiveDuringUltra(packageName, launchAfter = true)
+    }
+
+    fun saveConsoleOptions(options: ConsoleModeOptions) {
+        repository.saveConsoleOptions(options)
+    }
+
+    fun enterConsoleMode(
+        options: ConsoleModeOptions,
+        onEnteredLaunchConsole: () -> Unit
+    ) = runBusy("Mengaktifkan Yonbox Console...") {
+        val res = controller.enterConsoleMode(options)
+        if (res.success) {
+            refreshDisplayTelemetryOnly()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                onEnteredLaunchConsole()
+            }
+        }
+        res
+    }
+
+    fun exitConsoleMode() = runBusy("Keluar dari Yonbox Console...") {
+        val res = controller.exitConsoleMode()
+        refreshDisplayTelemetryOnly()
+        res
     }
 
     fun refreshThermalAndPing() {

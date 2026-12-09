@@ -5,10 +5,12 @@ import android.app.Application
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.view.Display
+import id.yonbox.app.data.ConsoleArtworkRepository
 import id.yonbox.app.data.DeviceCapabilities
 import id.yonbox.app.data.ProfileRepository
 import id.yonbox.app.domain.SmartModeEngine
 import id.yonbox.app.domain.ToolboxController
+import id.yonbox.app.service.ConsoleGuardService
 import id.yonbox.app.service.UltraBatteryWatcherService
 import id.yonbox.app.shell.HybridCommandExecutor
 import id.yonbox.app.shell.ShizukuExecutor
@@ -27,10 +29,13 @@ class YonboxApp : Application() {
         private set
     lateinit var controller: ToolboxController
         private set
+    lateinit var consoleArtworkRepository: ConsoleArtworkRepository
+        private set
 
     override fun onCreate() {
         super.onCreate()
         repository = ProfileRepository(this)
+        consoleArtworkRepository = ConsoleArtworkRepository(this)
         shizukuExecutor = ShizukuExecutor(this)
         wirelessAdbExecutor = WirelessAdbExecutor(this)
         hybridExecutor = HybridCommandExecutor(
@@ -53,6 +58,9 @@ class YonboxApp : Application() {
         shizukuExecutor.startListening()
         if (repository.ultraBattery.value.active) {
             UltraBatteryWatcherService.start(this)
+        }
+        if (repository.consoleSnapshot.value.active) {
+            ConsoleGuardService.start(this)
         }
     }
 

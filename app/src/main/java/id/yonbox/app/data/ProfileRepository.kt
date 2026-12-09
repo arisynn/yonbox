@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import id.yonbox.app.domain.ConsoleModeOptions
+import id.yonbox.app.domain.ConsoleModeSnapshot
 import id.yonbox.app.domain.UltraBatterySnapshot
 import id.yonbox.app.shell.BackendPreference
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +45,12 @@ class ProfileRepository(private val appContext: Context) {
 
     private val _ultraKeepPackages = MutableStateFlow(loadUltraKeepPackages())
     val ultraKeepPackages: StateFlow<Set<String>> = _ultraKeepPackages.asStateFlow()
+
+    private val _consoleSnapshot = MutableStateFlow(loadConsoleSnapshot())
+    val consoleSnapshot: StateFlow<ConsoleModeSnapshot> = _consoleSnapshot.asStateFlow()
+
+    private val _consoleOptions = MutableStateFlow(loadConsoleOptions())
+    val consoleOptions: StateFlow<ConsoleModeOptions> = _consoleOptions.asStateFlow()
 
     private fun loadProfiles(): List<AppProfile> {
         val raw = prefs.getString(KEY_PROFILES, null) ?: return emptyList()
@@ -175,6 +183,31 @@ class ProfileRepository(private val appContext: Context) {
         setUltraKeepPackages(_ultraKeepPackages.value + packageName)
     }
 
+    private fun loadConsoleSnapshot(): ConsoleModeSnapshot {
+        val raw = prefs.getString(KEY_CONSOLE_SNAPSHOT, null) ?: return ConsoleModeSnapshot()
+        return runCatching { json.decodeFromString<ConsoleModeSnapshot>(raw) }.getOrDefault(ConsoleModeSnapshot())
+    }
+
+    fun saveConsoleSnapshot(snapshot: ConsoleModeSnapshot) {
+        _consoleSnapshot.value = snapshot
+        prefs.edit().putString(KEY_CONSOLE_SNAPSHOT, json.encodeToString(snapshot)).apply()
+    }
+
+    fun clearConsoleSnapshot() {
+        _consoleSnapshot.value = ConsoleModeSnapshot()
+        prefs.edit().remove(KEY_CONSOLE_SNAPSHOT).apply()
+    }
+
+    private fun loadConsoleOptions(): ConsoleModeOptions {
+        val raw = prefs.getString(KEY_CONSOLE_OPTIONS, null) ?: return ConsoleModeOptions()
+        return runCatching { json.decodeFromString<ConsoleModeOptions>(raw) }.getOrDefault(ConsoleModeOptions())
+    }
+
+    fun saveConsoleOptions(options: ConsoleModeOptions) {
+        _consoleOptions.value = options
+        prefs.edit().putString(KEY_CONSOLE_OPTIONS, json.encodeToString(options)).apply()
+    }
+
     suspend fun loadLaunchableApps(): List<InstalledAppInfo> = withContext(Dispatchers.IO) {
         val pm = appContext.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -220,6 +253,8 @@ class ProfileRepository(private val appContext: Context) {
         private const val KEY_BACKEND = "backend_pref"
         private const val KEY_ULTRA_BATTERY = "ultra_battery_snapshot_json"
         private const val KEY_ULTRA_KEEP = "ultra_keep_pkgs_json"
+        private const val KEY_CONSOLE_SNAPSHOT = "console_mode_snapshot_json"
+        private const val KEY_CONSOLE_OPTIONS = "console_mode_options_json"
 
         val PROTECTED_PACKAGES = setOf(
             "id.yonbox.app",

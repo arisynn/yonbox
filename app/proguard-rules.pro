@@ -32,3 +32,7 @@
 -keep class id.yonbox.app.domain.UltraBatterySnapshot { *; }
 -keep class id.yonbox.app.domain.UltraBatteryOptions$Companion { *; }
 -keep class id.yonbox.app.domain.UltraBatterySnapshot$Companion { *; }
+-keep class id.yonbox.app.domain.ConsoleModeOptions { *; }
+-keep class id.yonbox.app.domain.ConsoleModeSnapshot { *; }
+-keep class id.yonbox.app.domain.ConsoleModeOptions$Companion { *; }
+-keep class id.yonbox.app.domain.ConsoleModeSnapshot$Companion { *; }

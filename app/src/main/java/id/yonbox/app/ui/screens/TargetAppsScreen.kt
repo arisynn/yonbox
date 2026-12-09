@@ -1,5 +1,6 @@
 package id.yonbox.app.ui.screens
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
@@ -8,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -71,11 +74,13 @@ import id.yonbox.app.data.DownscalePreset
 import id.yonbox.app.data.FpsTarget
 import id.yonbox.app.data.InstalledAppInfo
 import id.yonbox.app.data.SmartProfileMode
+import id.yonbox.app.domain.ConsoleModeOptions
 import id.yonbox.app.domain.SmartModeEngine
 import id.yonbox.app.shell.ActiveBackend
 import id.yonbox.app.ui.YonboxViewModel
 import id.yonbox.app.ui.components.YonboxAnimatedLogo
 import id.yonbox.app.ui.components.YonboxIcons
+import id.yonbox.app.ui.console.GameConsoleActivity
 import id.yonbox.app.ui.theme.YonboxColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -92,13 +97,17 @@ fun TargetAppsScreen(
     val gameFpsHints by vm.gameFpsHints.collectAsState()
     val telemetry by vm.telemetry.collectAsState()
     val activeBackend by vm.activeBackend.collectAsState()
+    val consoleSnapshot by vm.consoleSnapshot.collectAsState()
+    val consoleOptions by vm.consoleOptions.collectAsState()
     val isBusy by vm.isBusy.collectAsState()
     val caps = vm.capabilities
+    val context = LocalContext.current
 
     var showPicker by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var editingProfile by remember { mutableStateOf<AppProfile?>(null) }
+    var showConsoleSetup by remember { mutableStateOf(false) }
 
     val displayedApps = remember(homeApps, searchQuery) {
         val q = searchQuery.trim().lowercase()
@@ -139,6 +148,27 @@ fun TargetAppsScreen(
                     }
                 }
             }
+        }
+
+        item {
+            YonboxConsoleEntryCard(
+                consoleActive = consoleSnapshot.active,
+                targetHz = consoleSnapshot.options.targetHz,
+                isConnected = activeBackend != ActiveBackend.NONE,
+                isBusy = isBusy,
+                onOpenSetupOrConsole = {
+                    if (consoleSnapshot.active) {
+                        context.startActivity(
+                            Intent(context, GameConsoleActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            }
+                        )
+                    } else {
+                        showConsoleSetup = true
+                    }
+                },
+                onExitConsole = { vm.exitConsoleMode() }
+            )
         }
 
         item {
@@ -304,6 +334,359 @@ fun TargetAppsScreen(
                 }
             )
         }
+    }
+
+    if (showConsoleSetup) {
+        val consoleSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showConsoleSetup = false },
+            sheetState = consoleSheetState,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            ConsoleSetupSheet(
+                initialOptions = consoleOptions,
+                caps = caps,
+                installedApps = installedApps,
+                isConnected = activeBackend != ActiveBackend.NONE,
+                isBusy = isBusy,
+                onOpenConnection = {
+                    showConsoleSetup = false
+                    onOpenConnection()
+                },
+                onActivateConsole = { chosenOptions ->
+                    showConsoleSetup = false
+                    vm.enterConsoleMode(chosenOptions) {
+                        context.startActivity(
+                            Intent(context, GameConsoleActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            }
+                        )
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun YonboxConsoleEntryCard(
+    consoleActive: Boolean,
+    targetHz: Int,
+    isConnected: Boolean,
+    isBusy: Boolean,
+    onOpenSetupOrConsole: () -> Unit,
+    onExitConsole: () -> Unit
+) {
+    Surface(
+        onClick = onOpenSetupOrConsole,
+        shape = RoundedCornerShape(16.dp),
+        color = YonboxColors.BrandNavy,
+        border = BorderStroke(
+            1.2.dp,
+            if (consoleActive) YonboxColors.Emerald.copy(alpha = 0.7f)
+            else YonboxColors.BrandBlue.copy(alpha = 0.55f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = YonboxIcons.Gamepad,
+                    contentDescription = null,
+                    tint = YonboxColors.BrandBlueBright,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Yonbox Console",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = YonboxColors.NeutralWhite,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = if (consoleActive) YonboxColors.Emerald.copy(alpha = 0.22f)
+                    else YonboxColors.BrandBlue.copy(alpha = 0.30f)
+                ) {
+                    Text(
+                        text = if (consoleActive) "AKTIF · ${targetHz}Hz" else "PS5 BETA",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (consoleActive) YonboxColors.Emerald else YonboxColors.BrandBlueBright,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = if (consoleActive) {
+                    "Mode Konsol aktif — Home & Recents terkunci ke Yonbox Console. GPU, CPU & jaringan difokuskan ke game."
+                } else if (isConnected) {
+                    "Launcher Konsol landscape gaya PS5. Mengunci Home & Recents, mengisolasi app latar, dan fokus FPS penuh."
+                } else {
+                    "Butuh Koneksi Langsung (ADB) atau Shizuku untuk mengunci Home/Recents dan mengisolasi GPU/jaringan."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = YonboxColors.NeutralWhite.copy(alpha = 0.78f)
+            )
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = onOpenSetupOrConsole,
+                    enabled = !isBusy,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier.height(36.dp)
+                ) {
+                    Icon(YonboxIcons.Play, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (consoleActive) "Buka Konsol" else "Masuk Konsol",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+                if (consoleActive) {
+                    OutlinedButton(
+                        onClick = onExitConsole,
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, YonboxColors.Coral.copy(alpha = 0.65f)),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text(
+                            text = "Keluar Konsol",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = YonboxColors.Coral
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConsoleSetupSheet(
+    initialOptions: ConsoleModeOptions,
+    caps: DeviceCapabilities,
+    installedApps: List<InstalledAppInfo>,
+    isConnected: Boolean,
+    isBusy: Boolean,
+    onOpenConnection: () -> Unit,
+    onActivateConsole: (ConsoleModeOptions) -> Unit
+) {
+    val rates = caps.supportedRefreshRates.ifEmpty { listOf(60) }
+    var targetHz by remember {
+        mutableStateOf(
+            if (initialOptions.targetHz in rates) initialOptions.targetHz else (rates.maxOrNull() ?: 60)
+        )
+    }
+    var wildBoost by remember { mutableStateOf(initialOptions.wildBoost) }
+    var focusNetwork by remember { mutableStateOf(initialOptions.focusNetwork) }
+    var focusDnd by remember { mutableStateOf(initialOptions.focusDnd) }
+    var keepBg by remember { mutableStateOf(initialOptions.keepBackgroundPackages) }
+    var extraShelf by remember { mutableStateOf(initialOptions.extraConsoleShelfPackages) }
+    var showExceptionsPicker by remember { mutableStateOf(false) }
+
+    val nonGames = remember(installedApps) { installedApps.filter { !it.isGame } }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(YonboxIcons.Gamepad, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Text("Masuk Yonbox Console", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
+
+        if (!isConnected) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "ADB / Shizuku belum terhubung. Koneksi wajib aktif agar Yonbox bisa mengunci tombol Home & Recents serta mengisolasi app latar.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    FilledTonalButton(onClick = onOpenConnection) {
+                        Text("Buka Tab Koneksi")
+                    }
+                }
+            }
+        }
+
+        Text("Target Refresh Rate Layar", style = MaterialTheme.typography.labelLarge)
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            rates.forEach { hz ->
+                FilterChip(
+                    selected = targetHz == hz,
+                    onClick = { targetHz = hz },
+                    label = { Text("${hz}Hz") }
+                )
+            }
+        }
+
+        Text("Mode Performa", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = !wildBoost,
+                onClick = { wildBoost = false },
+                label = { Text("Adem · Seimbang") }
+            )
+            FilterChip(
+                selected = wildBoost,
+                onClick = { wildBoost = true },
+                label = { Text("Booster Maks") }
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Fokus Jaringan Game", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(
+                    "Batasi data latar app lain & tunda scan Wi-Fi/BLE",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(checked = focusNetwork, onCheckedChange = { focusNetwork = it })
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Mode Jangan Ganggu (DND)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(
+                    "Sembunyikan notif mengambang saat sesi konsol",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(checked = focusDnd, onCheckedChange = { focusDnd = it })
+        }
+
+        Surface(
+            onClick = { showExceptionsPicker = !showExceptionsPicker },
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Pengecualian & App Rak Non-Game", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        "${keepBg.size} tetap aktif di latar · ${extraShelf.size} tampil di rak PS5",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    if (showExceptionsPicker) YonboxIcons.ChevronUp else YonboxIcons.ChevronDown,
+                    contentDescription = null
+                )
+            }
+        }
+
+        if (showExceptionsPicker && nonGames.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 180.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                nonGames.take(40).forEach { appInfo ->
+                    val inBg = appInfo.packageName in keepBg
+                    val inShelf = appInfo.packageName in extraShelf
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AppIconBitmap(packageName = appInfo.packageName, size = 26.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = appInfo.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = inBg,
+                                onCheckedChange = { chk ->
+                                    keepBg = if (chk) keepBg + appInfo.packageName else keepBg - appInfo.packageName
+                                }
+                            )
+                            Text("Latar", style = MaterialTheme.typography.labelSmall)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Checkbox(
+                                checked = inShelf,
+                                onCheckedChange = { chk ->
+                                    extraShelf = if (chk) extraShelf + appInfo.packageName else extraShelf - appInfo.packageName
+                                }
+                            )
+                            Text("Rak", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+        }
+
+        Button(
+            onClick = {
+                onActivateConsole(
+                    ConsoleModeOptions(
+                        targetHz = targetHz,
+                        wildBoost = wildBoost,
+                        focusNetwork = focusNetwork,
+                        focusDnd = focusDnd,
+                        keepBackgroundPackages = keepBg,
+                        extraConsoleShelfPackages = extraShelf
+                    )
+                )
+            },
+            enabled = isConnected && !isBusy,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+        ) {
+            Icon(YonboxIcons.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Aktifkan & Masuk Yonbox Console")
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
     }
 }
 
