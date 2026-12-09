@@ -254,12 +254,13 @@ object ConsoleModeEngine {
         cmds += "settings put global force_resizable_activities 1 >/dev/null 2>&1"
         cmds += "settings put global enable_non_resizable_multi_window 1 >/dev/null 2>&1"
 
-        // 5. Completely suppress HyperOS built-in floating sidebar & Game Turbo sidebar so ONLY Yonbox Sidekick runs!
+        // 5. Hide HyperOS built-in floating sidebar & Game Turbo cleanly via official settings toggles
+        //    (avoid revoking SYSTEM_ALERT_WINDOW on uid=1000 com.miui.securitycenter so DockAssistantView
+        //     never gets stuck with NO_SURFACE / missing touch hitbox when restoring on exit!)
         if (caps.oem == OemVendor.XIAOMI) {
             cmds += "settings put global dock_switch_status 0 >/dev/null 2>&1"
             cmds += "settings put global side_button 0 >/dev/null 2>&1"
             cmds += "settings put secure pref_open_game_booster 0 >/dev/null 2>&1"
-            cmds += "cmd appops set --user 0 com.miui.securitycenter SYSTEM_ALERT_WINDOW ignore >/dev/null 2>&1"
             cmds += "cmd appops set --user 0 com.miui.securityadd SYSTEM_ALERT_WINDOW ignore >/dev/null 2>&1"
             cmds += "am force-stop com.miui.securityadd >/dev/null 2>&1"
         }
@@ -352,10 +353,11 @@ object ConsoleModeEngine {
         cmds += "cmd netpolicy set restrict-background ${snapshot.originalRestrictBg} >/dev/null 2>&1"
         cmds += "cmd wifi set-scan-always-available enabled >/dev/null 2>&1"
 
-        // 5. Restore HyperOS sidebar/Game Turbo appops + Notifications, DND, Freeform & backed-up settings
+        // 5. Restore HyperOS sidebar/Game Turbo appops FIRST, then Notifications, DND & backed-up settings
         if (caps.oem == OemVendor.XIAOMI) {
             cmds += "cmd appops set --user 0 com.miui.securitycenter SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1"
             cmds += "cmd appops set --user 0 com.miui.securityadd SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1"
+            cmds += "sleep 0.15"
         }
         cmds += "cmd notification set_dnd off >/dev/null 2>&1"
         cmds += CommandBuilder.buildRestoreSessionNormal(caps)
@@ -366,6 +368,13 @@ object ConsoleModeEngine {
                 val safeVal = value.replace("'", "'\\''")
                 cmds += "settings put $ns $key '$safeVal' >/dev/null 2>&1"
             }
+        }
+        // Force a clean 0 -> 1 edge toggle on HyperOS dock_switch_status after AppOps & side_button settle
+        // so DockWindowManagerService re-creates DockAssistantView's touch Surface cleanly above GestureStub.
+        if (caps.oem == OemVendor.XIAOMI && bak["PREV_DOCK_SWITCH"] == "1") {
+            cmds += "settings put global dock_switch_status 0 >/dev/null 2>&1"
+            cmds += "sleep 0.35"
+            cmds += "settings put global dock_switch_status 1 >/dev/null 2>&1"
         }
         if (bak["PREV_HEADS_UP"].isNullOrBlank() || bak["PREV_HEADS_UP"] == "null") {
             cmds += "settings put global heads_up_notifications_enabled 1 >/dev/null 2>&1"

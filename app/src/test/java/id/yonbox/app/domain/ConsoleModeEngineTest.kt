@@ -122,7 +122,7 @@ class ConsoleModeEngineTest {
         assertTrue(cmd.contains("settings put global enable_freeform_support 1"))
         assertTrue(cmd.contains("settings put global dock_switch_status 0"))
         assertTrue(cmd.contains("settings put global side_button 0"))
-        assertTrue(cmd.contains("cmd appops set --user 0 com.miui.securitycenter SYSTEM_ALERT_WINDOW ignore"))
+        assertFalse(cmd.contains("cmd appops set --user 0 com.miui.securitycenter SYSTEM_ALERT_WINDOW ignore"))
         assertTrue(cmd.contains("cmd appops set --user 0 com.miui.securityadd SYSTEM_ALERT_WINDOW ignore"))
         assertTrue(cmd.contains("cmd role set-bypassing-role-qualification true"))
         assertTrue(cmd.contains("SuspendAppHelper suspend_console com.instagram.android com.android.chrome"))
@@ -167,6 +167,12 @@ class ConsoleModeEngineTest {
         assertTrue(exitCmd.contains("cmd notification set_dnd off"))
         assertTrue(exitCmd.contains("settings put global heads_up_notifications_enabled '1'"))
         assertTrue(exitCmd.contains("settings put global dock_switch_status '1'"))
+        val allowAppOpsIdx = exitCmd.indexOf("cmd appops set --user 0 com.miui.securitycenter SYSTEM_ALERT_WINDOW allow")
+        val resetDockIdx = exitCmd.indexOf("settings put global dock_switch_status 0")
+        val enableDockIdx = exitCmd.indexOf("settings put global dock_switch_status 1")
+        assertTrue(allowAppOpsIdx >= 0)
+        assertTrue(resetDockIdx > allowAppOpsIdx)
+        assertTrue(enableDockIdx > resetDockIdx)
         assertTrue(exitCmd.contains("CONSOLE_EXIT_OK"))
     }
 

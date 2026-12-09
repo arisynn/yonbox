@@ -2,6 +2,14 @@
 
 All notable changes to **Yonbox** are documented in this file.
 
+## [0.2.1] - 2026-12-09
+
+### Fixed
+- **HyperOS Sidebar Restore (`DockAssistantView` Surface Recovery):** Stopped revoking `SYSTEM_ALERT_WINDOW` on `uid=1000` `com.miui.securitycenter` during Console Mode entry (suppresses Xiaomi sidebar cleanly via `dock_switch_status=0` and `side_button=0`), and added an ordered `SYSTEM_ALERT_WINDOW allow` + settle pause + `dock_switch_status` `0 -> 1` toggle on Console Mode exit so `DockAssistantView` reliably recreates its touch hitbox above `GestureStubRight`.
+- **Reboot Recovery (`thawPendingConsoleApps`):** Restores full backed-up Console settings, Home role, and Xiaomi sidebar toggles instead of thawing packages alone.
+
+---
+
 ## [0.2.0] - 2026-12-09
 
 ### Added

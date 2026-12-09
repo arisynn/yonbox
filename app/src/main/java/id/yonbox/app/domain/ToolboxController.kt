@@ -582,12 +582,26 @@ class ToolboxController(
     suspend fun thawPendingConsoleApps(): ActionOutcome {
         val snap = repository.consoleSnapshot.value
         val targets = (snap.frozenPackages + snap.restrictedPackages).distinct()
-        val res = executor.exec(ConsoleModeEngine.buildThawOnlyCommand(targets))
+        val res = executor.exec(
+            ConsoleModeEngine.buildExitConsoleCommand(
+                snapshot = snap,
+                caps = capabilities,
+                appPackageId = appContext.packageName
+            )
+        )
+        runCatching {
+            val alias = ComponentName(appContext.packageName, ConsoleModeEngine.CONSOLE_HOME_CLASS)
+            appContext.packageManager.setComponentEnabledSetting(
+                alias,
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP
+            )
+        }
         if (!res.isSuccess) {
             return ActionOutcome(false, res.output.ifBlank { "Gagal mencairkan aplikasi. Pastikan ADB / Shizuku aktif." })
         }
         repository.clearConsoleSnapshot()
-        return ActionOutcome(true, "${targets.size} aplikasi berhasil dicairkan kembali normal.")
+        return ActionOutcome(true, "${targets.size} aplikasi & pengaturan sistem berhasil dipulihkan normal.")
     }
 
     /**
