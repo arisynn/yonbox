@@ -19,6 +19,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -56,6 +57,7 @@ class ConsoleSidekickOverlay(
 ) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val prefs = context.getSharedPreferences("yonbox_sidekick_prefs", Context.MODE_PRIVATE)
 
     private var handleView: View? = null
     private var handleParams: WindowManager.LayoutParams? = null
@@ -63,6 +65,8 @@ class ConsoleSidekickOverlay(
     private var isExpanded = false
     private var exitConfirmPending = false
     private var attached = false
+    private var dockedRight = prefs.getBoolean(KEY_DOCKED_RIGHT, true)
+    private var savedY = prefs.getInt(KEY_HANDLE_Y, -1)
 
     private val dimHandleRunnable = Runnable {
         handleView?.animate()?.alpha(0.30f)?.setDuration(280L)?.start()
@@ -105,17 +109,11 @@ class ConsoleSidekickOverlay(
 
     @SuppressLint("ClickableViewAccessibility")
     private fun attachHandle() {
+        val dm = context.resources.displayMetrics
+        val defaultY = if (savedY > 0) savedY.coerceIn(dp(24), (dm.heightPixels - dp(72)).coerceAtLeast(dp(24))) else dp(128)
+
         val container = FrameLayout(context).apply {
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#CC080F32"))
-                cornerRadii = floatArrayOf(
-                    dpF(10), dpF(10),
-                    0f, 0f,
-                    0f, 0f,
-                    dpF(10), dpF(10)
-                )
-                setStroke(dp(1), Color.parseColor("#800554F7"))
-            }
+            background = buildHandleBackground(dockedRight, isDragging = false)
             alpha = 0.85f
         }
 
@@ -129,49 +127,101 @@ class ConsoleSidekickOverlay(
         container.addView(glowStrip)
 
         val params = WindowManager.LayoutParams(
-            dp(11),
-            dp(46),
+            dp(12),
+            dp(48),
             overlayWindowType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.END or Gravity.TOP
+            gravity = (if (dockedRight) Gravity.END else Gravity.START) or Gravity.TOP
             x = 0
-            y = dp(128)
+            y = defaultY
         }
 
-        var initialY = 0
-        var initialTouchX = 0f
-        var initialTouchY = 0f
-        var dragged = false
+        var downRawX = 0f
+        var downRawY = 0f
+        var startY = defaultY
+        var isMoveMode = false
+        var swipedOpen = false
+
+        val enterMoveModeRunnable = Runnable {
+            isMoveMode = true
+            container.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            container.background = buildHandleBackground(dockedRight, isDragging = true)
+            container.animate().scaleX(1.25f).scaleY(1.12f).alpha(1f).setDuration(100L).start()
+        }
 
         container.setOnTouchListener { v, event ->
+            val screenW = context.resources.displayMetrics.widthPixels
+            val screenH = context.resources.displayMetrics.heightPixels
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     mainHandler.removeCallbacks(dimHandleRunnable)
-                    v.animate().alpha(0.96f).setDuration(80L).start()
-                    initialY = params.y
-                    initialTouchX = event.rawX
-                    initialTouchY = event.rawY
-                    dragged = false
+                    mainHandler.removeCallbacks(enterMoveModeRunnable)
+                    v.animate().alpha(0.95f).setDuration(80L).start()
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    startY = params.y
+                    isMoveMode = false
+                    swipedOpen = false
+                    // Hold ~340ms to unlock free drag & left/right edge snap (just like native game sidebar)
+                    mainHandler.postDelayed(enterMoveModeRunnable, 340L)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = event.rawX - initialTouchX
-                    val dy = event.rawY - initialTouchY
-                    if (abs(dy) > dp(8)) {
-                        dragged = true
-                        params.y = (initialY + dy.toInt()).coerceAtLeast(dp(24))
+                    val dx = event.rawX - downRawX
+                    val dy = event.rawY - downRawY
+
+                    if (isMoveMode) {
+                        val nextY = (startY + dy.toInt()).coerceIn(dp(20), (screenH - dp(68)).coerceAtLeast(dp(20)))
+                        params.y = nextY
+                        // Allow dragging across screen to switch between Left and Right edge smoothly
+                        val targetRight = event.rawX >= screenW / 2f
+                        if (targetRight != dockedRight) {
+                            dockedRight = targetRight
+                            params.gravity = (if (dockedRight) Gravity.END else Gravity.START) or Gravity.TOP
+                            container.background = buildHandleBackground(dockedRight, isDragging = true)
+                        }
+                        params.x = if (dockedRight) {
+                            (screenW - event.rawX.toInt() - dp(6)).coerceAtLeast(0)
+                        } else {
+                            (event.rawX.toInt() - dp(6)).coerceAtLeast(0)
+                        }
                         runCatching { wm.updateViewLayout(v, params) }
-                    } else if (dx < -dp(18)) {
-                        dragged = true
-                        showPanelInternal()
+                    } else {
+                        // Cancel hold-to-move if user moves before hold threshold
+                        if (abs(dx) > dp(10) || abs(dy) > dp(10)) {
+                            mainHandler.removeCallbacks(enterMoveModeRunnable)
+                        }
+                        // Swipe inward ONLY to open Sidekick (taps are intentionally ignored to avoid misclicks!)
+                        val swipedInward = if (dockedRight) dx < -dp(24) else dx > dp(24)
+                        if (swipedInward && !swipedOpen) {
+                            swipedOpen = true
+                            showPanelInternal()
+                        }
                     }
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (!dragged) showPanelInternal() else scheduleHandleDim()
+                    mainHandler.removeCallbacks(enterMoveModeRunnable)
+                    if (isMoveMode) {
+                        // Snap cleanly to the chosen edge and persist user's handle placement
+                        params.x = 0
+                        params.gravity = (if (dockedRight) Gravity.END else Gravity.START) or Gravity.TOP
+                        container.background = buildHandleBackground(dockedRight, isDragging = false)
+                        container.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
+                        runCatching { wm.updateViewLayout(v, params) }
+                        savedY = params.y
+                        prefs.edit()
+                            .putBoolean(KEY_DOCKED_RIGHT, dockedRight)
+                            .putInt(KEY_HANDLE_Y, savedY)
+                            .apply()
+                    }
+                    // Plain taps intentionally do NOT open Sidekick so mid-game edge touches never misfire!
+                    if (!swipedOpen) {
+                        scheduleHandleDim()
+                    }
                     true
                 }
                 else -> false
@@ -187,6 +237,19 @@ class ConsoleSidekickOverlay(
             handleParams = params
             attached = true
             scheduleHandleDim()
+        }
+    }
+
+    private fun buildHandleBackground(isRightEdge: Boolean, isDragging: Boolean): GradientDrawable {
+        val radii = if (isRightEdge) {
+            floatArrayOf(dpF(10), dpF(10), 0f, 0f, 0f, 0f, dpF(10), dpF(10))
+        } else {
+            floatArrayOf(0f, 0f, dpF(10), dpF(10), dpF(10), dpF(10), 0f, 0f)
+        }
+        return GradientDrawable().apply {
+            setColor(Color.parseColor(if (isDragging) "#F00554F7" else "#CC080F32"))
+            cornerRadii = radii
+            setStroke(dp(1), Color.parseColor(if (isDragging) "#FFFFFFFF" else "#800554F7"))
         }
     }
 
@@ -224,7 +287,7 @@ class ConsoleSidekickOverlay(
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            gravity = (if (dockedRight) Gravity.END else Gravity.START) or Gravity.CENTER_VERTICAL
             x = dp(10)
             y = 0
         }
@@ -684,4 +747,9 @@ class ConsoleSidekickOverlay(
         v.toFloat(),
         context.resources.displayMetrics
     )
+
+    companion object {
+        private const val KEY_DOCKED_RIGHT = "sidekick_docked_right"
+        private const val KEY_HANDLE_Y = "sidekick_handle_y"
+    }
 }
