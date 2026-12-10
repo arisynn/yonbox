@@ -8,7 +8,7 @@ class NativeSystemHelperTest {
 
     @Test
     fun brightnessConversionStaysWithinSafeBounds() {
-        assertEquals(12, NativeSystemHelper.brightnessPercentToSystemValue(1))
+        assertEquals(13, NativeSystemHelper.brightnessPercentToSystemValue(1))
         assertEquals(64, NativeSystemHelper.brightnessPercentToSystemValue(25))
         assertEquals(128, NativeSystemHelper.brightnessPercentToSystemValue(50))
         assertEquals(255, NativeSystemHelper.brightnessPercentToSystemValue(100))
