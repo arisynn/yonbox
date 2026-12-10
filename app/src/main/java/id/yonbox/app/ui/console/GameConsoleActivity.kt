@@ -133,21 +133,28 @@ class GameConsoleActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                Toast.makeText(
-                    this@GameConsoleActivity,
-                    "Tekan Keluar di kanan atas untuk kembali ke sistem normal.",
-                    Toast.LENGTH_SHORT
-                ).show()
+                if (!app.repository.consoleSnapshot.value.active) {
+                    finish()
+                } else {
+                    Toast.makeText(
+                        this@GameConsoleActivity,
+                        "Tekan Keluar di kanan atas untuk kembali ke sistem normal.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         })
 
         val autoBoot = intent?.getBooleanExtra(EXTRA_AUTO_BOOT_CONSOLE, false) == true
+        val liteMode = intent?.getBooleanExtra(EXTRA_LITE_MODE, false) == true &&
+            !app.repository.consoleSnapshot.value.active
 
         setContent {
             YonboxTheme(themeMode = ThemeMode.DARK) {
                 YonboxConsoleScreen(
                     app = app,
                     autoBootOnLaunch = autoBoot,
+                    isLiteMode = liteMode,
                     resumeTrigger = resumeTick.intValue,
                     onExitFinished = { finish() }
                 )
@@ -182,6 +189,7 @@ class GameConsoleActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_AUTO_BOOT_CONSOLE = "extra_auto_boot_console"
+        const val EXTRA_LITE_MODE = "extra_lite_mode"
     }
 }
 
@@ -189,6 +197,7 @@ class GameConsoleActivity : ComponentActivity() {
 private fun YonboxConsoleScreen(
     app: YonboxApp,
     autoBootOnLaunch: Boolean,
+    isLiteMode: Boolean,
     resumeTrigger: Int,
     onExitFinished: () -> Unit
 ) {
@@ -200,9 +209,10 @@ private fun YonboxConsoleScreen(
     val profiles by app.repository.profiles.collectAsState()
     val runningGames by app.controller.runningConsoleGames.collectAsState()
 
+    val effectiveLiteMode = isLiteMode && !consoleSnapshot.active
     val options = if (consoleSnapshot.active) consoleSnapshot.options else savedOptions
 
-    var showBootSplash by remember { mutableStateOf(autoBootOnLaunch && !consoleSnapshot.active) }
+    var showBootSplash by remember { mutableStateOf(autoBootOnLaunch && !consoleSnapshot.active && !effectiveLiteMode) }
     var bootStatusText by remember { mutableStateOf("Menyiapkan Yonbox Console...") }
     var isBootReady by remember { mutableStateOf(!showBootSplash) }
 
@@ -349,6 +359,7 @@ private fun YonboxConsoleScreen(
         ) {
             ConsoleTopHudBar(
                 consoleActive = consoleSnapshot.active,
+                isLiteMode = effectiveLiteMode,
                 options = options,
                 clockText = clockText,
                 batteryLevel = batteryLevel,
@@ -356,7 +367,9 @@ private fun YonboxConsoleScreen(
                 pingMs = pingMs,
                 isBusy = isActionBusy,
                 onCleanRam = {
-                    if (!isActionBusy) {
+                    if (effectiveLiteMode) {
+                        bannerMessage = "Bersihkan RAM adalah fitur Premium (Gratis via ADB/Shizuku di tab Koneksi)."
+                    } else if (!isActionBusy) {
                         isActionBusy = true
                         scope.launch {
                             val res = app.controller.cleanConsoleBackgroundRam()
@@ -366,7 +379,16 @@ private fun YonboxConsoleScreen(
                     }
                 },
                 onOpenExceptions = { showExceptionsDialog = true },
-                onRequestExit = { showExitConfirmDialog = true }
+                onTapLiteBadge = {
+                    bannerMessage = "Console Lite (Tanpa ADB) · Hubungkan ADB/Shizuku gratis untuk isolasi penuh & Sidekick."
+                },
+                onRequestExit = {
+                    if (effectiveLiteMode) {
+                        onExitFinished()
+                    } else {
+                        showExitConfirmDialog = true
+                    }
+                }
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -452,6 +474,7 @@ private fun YonboxConsoleScreen(
                     appInfo = selectedApp,
                     profile = selectedProfile,
                     isRunning = isSelectedRunning,
+                    isLiteMode = effectiveLiteMode,
                     options = options,
                     isBusy = isActionBusy,
                     onPlayOrResume = {
@@ -469,7 +492,13 @@ private fun YonboxConsoleScreen(
                             }
                         }
                     },
-                    onOpenProfile = { showProfileDialogFor = selectedApp },
+                    onOpenProfile = {
+                        if (effectiveLiteMode) {
+                            bannerMessage = "Profil Per-Game (Scale & FPS) adalah fitur Premium (Gratis via ADB/Shizuku)."
+                        } else {
+                            showProfileDialogFor = selectedApp
+                        }
+                    },
                     onCloseRunningGame = {
                         if (!isActionBusy) {
                             isActionBusy = true
@@ -746,6 +775,7 @@ private fun YonboxConsoleBackdrop(
 @Composable
 private fun ConsoleTopHudBar(
     consoleActive: Boolean,
+    isLiteMode: Boolean,
     options: ConsoleModeOptions,
     clockText: String,
     batteryLevel: Int,
@@ -754,6 +784,7 @@ private fun ConsoleTopHudBar(
     isBusy: Boolean,
     onCleanRam: () -> Unit,
     onOpenExceptions: () -> Unit,
+    onTapLiteBadge: () -> Unit,
     onRequestExit: () -> Unit
 ) {
     Row(
@@ -803,6 +834,25 @@ private fun ConsoleTopHudBar(
                         )
                     }
                 }
+            } else if (isLiteMode) {
+                Surface(
+                    onClick = onTapLiteBadge,
+                    shape = RoundedCornerShape(99.dp),
+                    color = YonboxColors.Amber.copy(alpha = 0.18f),
+                    border = BorderStroke(1.dp, YonboxColors.Amber.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "LITE · Tanpa ADB",
+                            color = Color(0xFFFDE68A),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
             }
         }
 
@@ -819,13 +869,13 @@ private fun ConsoleTopHudBar(
             }
 
             HudPillButton(
-                icon = YonboxIcons.Broom,
+                icon = if (isLiteMode) YonboxIcons.Lock else YonboxIcons.Broom,
                 label = "RAM",
                 onClick = onCleanRam
             )
             HudPillButton(
                 icon = YonboxIcons.PerApp,
-                label = "Pengecualian",
+                label = if (isLiteMode) "Rak App" else "Pengecualian",
                 onClick = onOpenExceptions
             )
 
@@ -838,12 +888,14 @@ private fun ConsoleTopHudBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Text(
-                        text = "${options.targetHz}Hz",
-                        color = YonboxColors.BrandBlueBright,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold
-                    )
+                    if (!isLiteMode) {
+                        Text(
+                            text = "${options.targetHz}Hz",
+                            color = YonboxColors.BrandBlueBright,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                     if (batteryLevel > 0) {
                         Text(
                             text = "$batteryLevel%",
@@ -1005,6 +1057,7 @@ private fun ConsoleHeroFooter(
     appInfo: InstalledAppInfo,
     profile: AppProfile,
     isRunning: Boolean,
+    isLiteMode: Boolean,
     options: ConsoleModeOptions,
     isBusy: Boolean,
     onPlayOrResume: () -> Unit,
@@ -1033,14 +1086,21 @@ private fun ConsoleHeroFooter(
                     bg = YonboxColors.Emerald.copy(alpha = 0.30f)
                 )
             }
-            HeroBadge(
-                text = fpsTag,
-                bg = Color.White.copy(alpha = 0.14f)
-            )
-            HeroBadge(
-                text = modeTag,
-                bg = Color.White.copy(alpha = 0.12f)
-            )
+            if (isLiteMode) {
+                HeroBadge(
+                    text = "MODE STANDAR",
+                    bg = Color.White.copy(alpha = 0.14f)
+                )
+            } else {
+                HeroBadge(
+                    text = fpsTag,
+                    bg = Color.White.copy(alpha = 0.14f)
+                )
+                HeroBadge(
+                    text = modeTag,
+                    bg = Color.White.copy(alpha = 0.12f)
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -1084,16 +1144,23 @@ private fun ConsoleHeroFooter(
             OutlinedButton(
                 onClick = onOpenProfile,
                 shape = RoundedCornerShape(99.dp),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.32f)),
+                border = BorderStroke(
+                    1.dp,
+                    if (isLiteMode) YonboxColors.Amber.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.32f)
+                ),
                 colors = ButtonDefaults.outlinedButtonColors(
                     containerColor = Color.White.copy(alpha = 0.12f),
-                    contentColor = Color.White
+                    contentColor = if (isLiteMode) Color(0xFFFDE68A) else Color.White
                 ),
                 modifier = Modifier.height(48.dp)
             ) {
-                Icon(YonboxIcons.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(
+                    imageVector = if (isLiteMode) YonboxIcons.Lock else YonboxIcons.Settings,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Atur Profil")
+                Text(if (isLiteMode) "Profil (Premium)" else "Atur Profil")
             }
 
             if (isRunning) {

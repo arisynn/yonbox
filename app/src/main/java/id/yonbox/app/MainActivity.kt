@@ -58,9 +58,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import id.yonbox.app.data.ThemeMode
+import id.yonbox.app.domain.FeatureAccess
+import id.yonbox.app.domain.PremiumFeature
 import id.yonbox.app.shell.ActiveBackend
 import id.yonbox.app.ui.UpdateUiState
 import id.yonbox.app.ui.YonboxViewModel
+import id.yonbox.app.ui.components.PremiumUnlockSheetContent
 import id.yonbox.app.ui.components.YonboxAnimatedLogo
 import id.yonbox.app.ui.components.YonboxIcons
 import id.yonbox.app.ui.components.YonboxLoadingIndicator
@@ -112,6 +115,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.checkForUpdatesIfDue()
         viewModel.refreshInstalledApps()
+        viewModel.syncNativeSystemStates()
     }
 
     private fun requestPostNotificationsIfNeeded() {
@@ -153,11 +157,18 @@ private fun YonboxAppShell(vm: YonboxViewModel) {
 private fun YonboxRoot(vm: YonboxViewModel) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showAbout by remember { mutableStateOf(false) }
+    var showPremiumSheet by remember { mutableStateOf(false) }
+    var premiumHighlight by remember { mutableStateOf<PremiumFeature?>(null) }
     val activeBackend by vm.activeBackend.collectAsState()
     val themeMode by vm.themeMode.collectAsState()
     val isBusy by vm.isBusy.collectAsState()
     val busyLabel by vm.busyLabel.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val openPremiumInfo: (PremiumFeature?) -> Unit = { feature ->
+        premiumHighlight = feature
+        showPremiumSheet = true
+    }
 
     LaunchedEffect(Unit) {
         vm.events.collect { outcome ->
@@ -189,33 +200,43 @@ private fun YonboxRoot(vm: YonboxViewModel) {
                     YonboxWordmark(height = 19.dp)
                     Spacer(modifier = Modifier.weight(1f))
 
-                    val connected = activeBackend != ActiveBackend.NONE
+                    val connected = FeatureAccess.isPremiumUnlocked(activeBackend)
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = if (connected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                            YonboxColors.Emerald.copy(alpha = 0.14f)
                         } else {
-                            MaterialTheme.colorScheme.surfaceVariant
+                            YonboxColors.Amber.copy(alpha = 0.15f)
                         },
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
-                            .clickable { selectedTab = 2 }
+                            .clickable { openPremiumInfo(null) }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(if (connected) MaterialTheme.colorScheme.primary else YonboxColors.Amber)
-                            )
+                            if (connected) {
+                                Icon(
+                                    imageVector = YonboxIcons.Crown,
+                                    contentDescription = null,
+                                    tint = YonboxColors.Emerald,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(YonboxColors.Amber)
+                                )
+                            }
                             Text(
-                                text = if (connected) activeBackend.label else "Offline",
+                                text = if (connected) "Premium" else "Standar",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (connected) YonboxColors.Emerald else YonboxColors.Amber
                             )
                         }
                     }
@@ -296,9 +317,19 @@ private fun YonboxRoot(vm: YonboxViewModel) {
                 .padding(innerPadding)
         ) {
             when (selectedTab) {
-                0 -> TargetAppsScreen(vm = vm, onOpenConnection = { selectedTab = 2 })
-                1 -> SessionScreen(vm = vm)
-                else -> ConnectionScreen(vm = vm)
+                0 -> TargetAppsScreen(
+                    vm = vm,
+                    onOpenConnection = { selectedTab = 2 },
+                    onRequirePremium = openPremiumInfo
+                )
+                1 -> SessionScreen(
+                    vm = vm,
+                    onRequirePremium = openPremiumInfo
+                )
+                else -> ConnectionScreen(
+                    vm = vm,
+                    onOpenPremiumOverview = { openPremiumInfo(null) }
+                )
             }
         }
     }
@@ -311,6 +342,25 @@ private fun YonboxRoot(vm: YonboxViewModel) {
             containerColor = MaterialTheme.colorScheme.surface
         ) {
             AboutSheetContent(vm = vm)
+        }
+    }
+
+    if (showPremiumSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showPremiumSheet = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            PremiumUnlockSheetContent(
+                highlightedFeature = premiumHighlight,
+                activeBackend = activeBackend,
+                onConnectAdb = {
+                    showPremiumSheet = false
+                    selectedTab = 2
+                },
+                onDismiss = { showPremiumSheet = false }
+            )
         }
     }
 }

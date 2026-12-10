@@ -63,9 +63,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.yonbox.app.data.InstalledAppInfo
 import id.yonbox.app.data.ProfileRepository
+import id.yonbox.app.domain.FeatureAccess
+import id.yonbox.app.domain.PremiumFeature
 import id.yonbox.app.domain.UltraBatteryEngine
 import id.yonbox.app.domain.UltraBatteryOptions
 import id.yonbox.app.ui.YonboxViewModel
+import id.yonbox.app.ui.components.PremiumBadge
+import id.yonbox.app.ui.components.StandardBadge
 import id.yonbox.app.ui.components.YonboxIcons
 import id.yonbox.app.ui.theme.YonboxColors
 import kotlinx.coroutines.delay
@@ -73,12 +77,17 @@ import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun SessionScreen(vm: YonboxViewModel) {
+fun SessionScreen(
+    vm: YonboxViewModel,
+    onRequirePremium: (PremiumFeature?) -> Unit
+) {
     val telemetry by vm.telemetry.collectAsState()
     val whitelist by vm.whitelist.collectAsState()
     val ultraState by vm.ultraBattery.collectAsState()
     val ultraKeepPackages by vm.ultraKeepPackages.collectAsState()
     val installedApps by vm.installedApps.collectAsState()
+    val activeBackend by vm.activeBackend.collectAsState()
+    val isPremium = FeatureAccess.isPremiumUnlocked(activeBackend)
     val isBusy by vm.isBusy.collectAsState()
     val focusDnd by vm.focusDndActive.collectAsState()
     val brightnessLocked by vm.brightnessLocked.collectAsState()
@@ -144,7 +153,13 @@ fun SessionScreen(vm: YonboxViewModel) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Status Sistem", style = MaterialTheme.typography.titleSmall)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text("Status Sistem", style = MaterialTheme.typography.titleSmall)
+                                StandardBadge("Tanpa ADB")
+                            }
                             Text(
                                 text = "Terpisah dari profil per-app di Permainan",
                                 style = MaterialTheme.typography.bodySmall,
@@ -227,7 +242,104 @@ fun SessionScreen(vm: YonboxViewModel) {
             }
         }
 
-        // 2. HEMAT BATERAI ULTRA CARD (Manual App Selection + "Buka 5 Menit" Auto Re-Freeze)
+        // 1B. Standard (No-ADB) System Controls
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Kontrol Standar",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    StandardBadge("Langsung Jalan · Tanpa ADB")
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    UtilityToggleTile(
+                        modifier = Modifier.weight(1f),
+                        icon = YonboxIcons.Focus,
+                        title = "Focus DND",
+                        subtitle = if (focusDnd) "Notif disenyapkan" else "Redam pop-up",
+                        active = focusDnd,
+                        enabled = !isBusy,
+                        locked = false,
+                        onClick = { vm.toggleFocusDnd() }
+                    )
+                    UtilityToggleTile(
+                        modifier = Modifier.weight(1f),
+                        icon = YonboxIcons.Sun,
+                        title = "Kunci Layar",
+                        subtitle = if (brightnessLocked) "Auto-terang mati" else "Anti redup tiba-tiba",
+                        active = brightnessLocked,
+                        enabled = !isBusy,
+                        locked = false,
+                        onClick = { vm.toggleBrightnessLock() }
+                    )
+                }
+            }
+        }
+
+        // 2. Premium (Free via ADB / Shizuku) Section Header
+        item {
+            Surface(
+                onClick = { onRequirePremium(null) },
+                shape = RoundedCornerShape(14.dp),
+                color = if (isPremium) {
+                    YonboxColors.Emerald.copy(alpha = 0.08f)
+                } else {
+                    YonboxColors.Amber.copy(alpha = 0.10f)
+                },
+                border = BorderStroke(
+                    1.dp,
+                    if (isPremium) YonboxColors.Emerald.copy(alpha = 0.30f)
+                    else YonboxColors.Amber.copy(alpha = 0.35f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = YonboxIcons.Crown,
+                        contentDescription = null,
+                        tint = if (isPremium) YonboxColors.Emerald else YonboxColors.Amber,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Fitur Premium (Sistem)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (isPremium) {
+                                "Terbuka gratis melalui ${activeBackend.label}"
+                            } else {
+                                "100% gratis · Hubungkan ADB/Shizuku untuk membuka"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    PremiumBadge(unlocked = isPremium, compact = true)
+                }
+            }
+        }
+
+        // 2B. HEMAT BATERAI ULTRA CARD (Manual App Selection + "Buka 5 Menit" Auto Re-Freeze)
         item {
             val active = ultraState.active
             Surface(
@@ -265,6 +377,8 @@ fun SessionScreen(vm: YonboxViewModel) {
                         }
                         if (active) {
                             MinimalBadge(text = "AKTIF", isSuccess = true)
+                        } else if (!isPremium) {
+                            PremiumBadge(unlocked = false, compact = true)
                         }
                     }
 
@@ -356,14 +470,24 @@ fun SessionScreen(vm: YonboxViewModel) {
                         }
                     } else {
                         Button(
-                            onClick = { showUltraSheet = true },
+                            onClick = {
+                                if (isPremium) showUltraSheet = true
+                                else onRequirePremium(PremiumFeature.ULTRA_BATTERY)
+                            },
                             enabled = !isBusy,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Icon(YonboxIcons.Bolt, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Icon(
+                                if (isPremium) YonboxIcons.Bolt else YonboxIcons.Lock,
+                                contentDescription = null,
+                                modifier = Modifier.size(17.dp)
+                            )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Pilih App & Aktifkan Hemat Ultra")
+                            Text(
+                                if (isPremium) "Pilih App & Aktifkan Hemat Ultra"
+                                else "Hemat Baterai Ultra (Premium)"
+                            )
                         }
                     }
                 }
@@ -382,7 +506,16 @@ fun SessionScreen(vm: YonboxViewModel) {
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Layar & Mode Performa", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("Layar & Mode Performa", style = MaterialTheme.typography.titleSmall)
+                            if (!isPremium) {
+                                PremiumBadge(unlocked = false, compact = true)
+                            }
+                        }
                         Text(
                             text = "${selectedHz} Hz",
                             style = MaterialTheme.typography.labelLarge,
@@ -415,7 +548,10 @@ fun SessionScreen(vm: YonboxViewModel) {
                             subtitle = "Adaptif",
                             selected = isNormalActive,
                             enabled = !isBusy,
-                            onClick = { vm.restoreSessionNormal() }
+                            onClick = {
+                                if (isPremium) vm.restoreSessionNormal()
+                                else onRequirePremium(PremiumFeature.SYSTEM_REFRESH_PERF)
+                            }
                         )
                         SystemModeCard(
                             modifier = Modifier.weight(1f),
@@ -424,7 +560,10 @@ fun SessionScreen(vm: YonboxViewModel) {
                             subtitle = "${selectedHz}Hz Sejuk",
                             selected = isCoolActive,
                             enabled = !isBusy,
-                            onClick = { vm.setSessionCoolHz(selectedHz) }
+                            onClick = {
+                                if (isPremium) vm.setSessionCoolHz(selectedHz)
+                                else onRequirePremium(PremiumFeature.SYSTEM_REFRESH_PERF)
+                            }
                         )
                         SystemModeCard(
                             modifier = Modifier.weight(1f),
@@ -434,7 +573,10 @@ fun SessionScreen(vm: YonboxViewModel) {
                             selected = isBoostActive,
                             isWarningAccent = true,
                             enabled = !isBusy,
-                            onClick = { vm.setSessionWildBoost(selectedHz) }
+                            onClick = {
+                                if (isPremium) vm.setSessionWildBoost(selectedHz)
+                                else onRequirePremium(PremiumFeature.SYSTEM_REFRESH_PERF)
+                            }
                         )
                     }
 
@@ -450,63 +592,38 @@ fun SessionScreen(vm: YonboxViewModel) {
             }
         }
 
-        // 4. 2x2 Interactive Focus & Anti-Lag System Utility Grid
+        // 4. Premium Utility Row (Animasi 0.5x & Bersihkan RAM)
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Utilitas Sistem",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 2.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                UtilityToggleTile(
+                    modifier = Modifier.weight(1f),
+                    icon = YonboxIcons.Bolt,
+                    title = "Animasi 0.5×",
+                    subtitle = if (fastAnim) "Transisi instan" else "Percepat respons UI",
+                    active = fastAnim,
+                    enabled = !isBusy,
+                    locked = !isPremium,
+                    onClick = {
+                        if (isPremium) vm.toggleFastAnimations()
+                        else onRequirePremium(PremiumFeature.FAST_ANIMATIONS)
+                    }
                 )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    UtilityToggleTile(
-                        modifier = Modifier.weight(1f),
-                        icon = YonboxIcons.Focus,
-                        title = "Focus DND",
-                        subtitle = if (focusDnd) "Notif disenyapkan" else "Redam pop-up",
-                        active = focusDnd,
-                        enabled = !isBusy,
-                        onClick = { vm.toggleFocusDnd() }
-                    )
-                    UtilityToggleTile(
-                        modifier = Modifier.weight(1f),
-                        icon = YonboxIcons.Sun,
-                        title = "Kunci Layar",
-                        subtitle = if (brightnessLocked) "Auto-terang mati" else "Anti redup tiba-tiba",
-                        active = brightnessLocked,
-                        enabled = !isBusy,
-                        onClick = { vm.toggleBrightnessLock() }
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    UtilityToggleTile(
-                        modifier = Modifier.weight(1f),
-                        icon = YonboxIcons.Bolt,
-                        title = "Animasi 0.5×",
-                        subtitle = if (fastAnim) "Transisi instan" else "Percepat respons UI",
-                        active = fastAnim,
-                        enabled = !isBusy,
-                        onClick = { vm.toggleFastAnimations() }
-                    )
-                    UtilityToggleTile(
-                        modifier = Modifier.weight(1f),
-                        icon = YonboxIcons.Broom,
-                        title = "Bersihkan RAM",
-                        subtitle = "Tutup BG + cache",
-                        active = false,
-                        enabled = !isBusy,
-                        onClick = { vm.cleanBackground(null) }
-                    )
-                }
+                UtilityToggleTile(
+                    modifier = Modifier.weight(1f),
+                    icon = YonboxIcons.Broom,
+                    title = "Bersihkan RAM",
+                    subtitle = "Tutup BG + cache",
+                    active = false,
+                    enabled = !isBusy,
+                    locked = !isPremium,
+                    onClick = {
+                        if (isPremium) vm.cleanBackground(null)
+                        else onRequirePremium(PremiumFeature.CLEAN_BACKGROUND_RAM)
+                    }
+                )
             }
         }
 
@@ -1050,6 +1167,7 @@ private fun UtilityToggleTile(
     subtitle: String,
     active: Boolean,
     enabled: Boolean,
+    locked: Boolean = false,
     onClick: () -> Unit
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -1082,6 +1200,13 @@ private fun UtilityToggleTile(
                         contentDescription = null,
                         tint = accent,
                         modifier = Modifier.size(16.dp)
+                    )
+                } else if (locked) {
+                    Icon(
+                        imageVector = YonboxIcons.Lock,
+                        contentDescription = "Premium (ADB)",
+                        tint = YonboxColors.Amber,
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }

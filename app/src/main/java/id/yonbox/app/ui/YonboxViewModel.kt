@@ -21,6 +21,8 @@ import id.yonbox.app.data.InstalledAppInfo
 import id.yonbox.app.data.ThemeMode
 import id.yonbox.app.domain.ActionOutcome
 import id.yonbox.app.domain.ConsoleModeOptions
+import id.yonbox.app.domain.FeatureAccess
+import id.yonbox.app.domain.NativeSystemHelper
 import id.yonbox.app.service.PairingNotificationService
 import id.yonbox.app.shell.ActiveBackend
 import id.yonbox.app.shell.BackendPreference
@@ -35,6 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -86,6 +89,10 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         hybrid.resolveActiveBackend()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, hybrid.resolveActiveBackend())
 
+    val isPremiumUnlocked: StateFlow<Boolean> = activeBackend
+        .map { FeatureAccess.isPremiumUnlocked(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, FeatureAccess.isPremiumUnlocked(hybrid.resolveActiveBackend()))
+
     private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
     val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
 
@@ -131,10 +138,10 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
     private val _busyLabel = MutableStateFlow<String?>(null)
     val busyLabel: StateFlow<String?> = _busyLabel.asStateFlow()
 
-    private val _focusDndActive = MutableStateFlow(false)
+    private val _focusDndActive = MutableStateFlow(NativeSystemHelper.isDndEnabled(application))
     val focusDndActive: StateFlow<Boolean> = _focusDndActive.asStateFlow()
 
-    private val _brightnessLocked = MutableStateFlow(false)
+    private val _brightnessLocked = MutableStateFlow(NativeSystemHelper.isBrightnessLockedManual(application))
     val brightnessLocked: StateFlow<Boolean> = _brightnessLocked.asStateFlow()
 
     private val _fastAnimationsActive = MutableStateFlow(false)
@@ -214,6 +221,16 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _installedApps.value = repository.loadLaunchableApps()
         }
+    }
+
+    fun syncNativeSystemStates() {
+        _focusDndActive.value = NativeSystemHelper.isDndEnabled(app)
+        _brightnessLocked.value = NativeSystemHelper.isBrightnessLockedManual(app)
+    }
+
+    fun launchGameDirect(profile: AppProfile) {
+        val outcome = controller.launchGameStandard(profile)
+        _events.tryEmit(outcome)
     }
 
     fun checkForUpdatesIfDue() {
@@ -483,10 +500,9 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
     fun refreshThermalAndPing() {
         viewModelScope.launch {
             refreshDisplayTelemetryOnly()
+            syncNativeSystemStates()
             val ping = controller.measureNetworkPing()
-            val headroom = if (activeBackend.value != ActiveBackend.NONE) {
-                controller.readThermalHeadroom()
-            } else null
+            val headroom = controller.readThermalHeadroom()
             _telemetry.update {
                 it.copy(
                     pingMs = ping?.first ?: it.pingMs,

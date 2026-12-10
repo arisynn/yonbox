@@ -75,9 +75,13 @@ import id.yonbox.app.data.FpsTarget
 import id.yonbox.app.data.InstalledAppInfo
 import id.yonbox.app.data.SmartProfileMode
 import id.yonbox.app.domain.ConsoleModeOptions
+import id.yonbox.app.domain.FeatureAccess
+import id.yonbox.app.domain.PremiumFeature
 import id.yonbox.app.domain.SmartModeEngine
 import id.yonbox.app.shell.ActiveBackend
 import id.yonbox.app.ui.YonboxViewModel
+import id.yonbox.app.ui.components.PremiumBadge
+import id.yonbox.app.ui.components.StandardBadge
 import id.yonbox.app.ui.components.YonboxAnimatedLogo
 import id.yonbox.app.ui.components.YonboxIcons
 import id.yonbox.app.ui.console.GameConsoleActivity
@@ -89,7 +93,8 @@ import kotlinx.coroutines.withContext
 @Composable
 fun TargetAppsScreen(
     vm: YonboxViewModel,
-    onOpenConnection: () -> Unit
+    onOpenConnection: () -> Unit,
+    onRequirePremium: (PremiumFeature?) -> Unit
 ) {
     val homeApps by vm.homeApps.collectAsState()
     val installedApps by vm.installedApps.collectAsState()
@@ -97,6 +102,7 @@ fun TargetAppsScreen(
     val gameFpsHints by vm.gameFpsHints.collectAsState()
     val telemetry by vm.telemetry.collectAsState()
     val activeBackend by vm.activeBackend.collectAsState()
+    val isPremium = FeatureAccess.isPremiumUnlocked(activeBackend)
     val consoleSnapshot by vm.consoleSnapshot.collectAsState()
     val consoleOptions by vm.consoleOptions.collectAsState()
     val isBusy by vm.isBusy.collectAsState()
@@ -120,30 +126,45 @@ fun TargetAppsScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (activeBackend == ActiveBackend.NONE) {
+        if (!isPremium) {
             item {
                 Surface(
-                    onClick = onOpenConnection,
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+                    onClick = { onRequirePremium(null) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = YonboxColors.Amber.copy(alpha = 0.11f),
+                    border = BorderStroke(1.dp, YonboxColors.Amber.copy(alpha = 0.36f))
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(
-                            text = "Hubungkan Koneksi Langsung atau Shizuku",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
+                        Icon(
+                            imageVector = YonboxIcons.Crown,
+                            contentDescription = null,
+                            tint = YonboxColors.Amber,
+                            modifier = Modifier.size(19.dp)
                         )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Mode Standar · Tanpa ADB",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Hubungkan ADB/Shizuku (100% gratis) untuk buka fitur Premium",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         Text(
-                            text = "Atur →",
+                            text = "Info →",
                             style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
+                            color = YonboxColors.Amber,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
@@ -155,7 +176,7 @@ fun TargetAppsScreen(
                 consoleActive = consoleSnapshot.active,
                 pendingThawCount = if (consoleSnapshot.pendingThawAfterReboot) consoleSnapshot.frozenPackages.size else 0,
                 targetHz = consoleSnapshot.options.targetHz,
-                isConnected = activeBackend != ActiveBackend.NONE,
+                isConnected = isPremium,
                 isBusy = isBusy,
                 onOpenSetupOrConsole = {
                     if (consoleSnapshot.active) {
@@ -164,8 +185,22 @@ fun TargetAppsScreen(
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                             }
                         )
+                    } else if (!isPremium) {
+                        context.startActivity(
+                            Intent(context, GameConsoleActivity::class.java).apply {
+                                putExtra(GameConsoleActivity.EXTRA_LITE_MODE, true)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            }
+                        )
                     } else {
                         showConsoleSetup = true
+                    }
+                },
+                onOpenConsolePremiumInfo = {
+                    if (isPremium) {
+                        showConsoleSetup = true
+                    } else {
+                        onRequirePremium(PremiumFeature.CONSOLE_ISOLATION)
                     }
                 },
                 onExitConsole = { vm.exitConsoleMode() },
@@ -266,9 +301,16 @@ fun TargetAppsScreen(
                     caps = caps,
                     telemetry = telemetry,
                     reportedGameFps = gameFpsHints[profile.packageName],
+                    isPremiumUnlocked = isPremium,
                     enabled = !isBusy,
                     onClickCard = { editingProfile = profile },
-                    onQuickLaunch = { vm.applyProfile(profile, launchAfter = true) }
+                    onQuickLaunch = {
+                        if (isPremium) {
+                            vm.applyProfile(profile, launchAfter = true)
+                        } else {
+                            vm.launchGameDirect(profile)
+                        }
+                    }
                 )
             }
         }
@@ -318,17 +360,34 @@ fun TargetAppsScreen(
                 caps = caps,
                 telemetry = telemetry,
                 reportedGameFps = gameFpsHints[profile.packageName],
+                isPremiumUnlocked = isPremium,
                 onSaveAndApply = { updated, launch ->
                     editingProfile = null
-                    vm.applyProfile(updated, launchAfter = launch)
+                    if (isPremium) {
+                        vm.applyProfile(updated, launchAfter = launch)
+                    } else {
+                        onRequirePremium(PremiumFeature.PER_APP_PROFILE)
+                    }
+                },
+                onLaunchStandard = {
+                    editingProfile = null
+                    vm.launchGameDirect(profile)
                 },
                 onOptimizeArt = {
                     editingProfile = null
-                    vm.optimizeArt(profile)
+                    if (isPremium) {
+                        vm.optimizeArt(profile)
+                    } else {
+                        onRequirePremium(PremiumFeature.ART_OPTIMIZER)
+                    }
                 },
                 onReset = {
                     editingProfile = null
-                    vm.resetProfile(profile)
+                    if (isPremium) {
+                        vm.resetProfile(profile)
+                    } else {
+                        onRequirePremium(PremiumFeature.PER_APP_PROFILE)
+                    }
                 },
                 onHide = {
                     editingProfile = null
@@ -379,6 +438,7 @@ private fun YonboxConsoleEntryCard(
     isConnected: Boolean,
     isBusy: Boolean,
     onOpenSetupOrConsole: () -> Unit,
+    onOpenConsolePremiumInfo: () -> Unit,
     onExitConsole: () -> Unit,
     onThawPending: () -> Unit
 ) {
@@ -417,13 +477,20 @@ private fun YonboxConsoleEntryCard(
                 )
                 Surface(
                     shape = RoundedCornerShape(99.dp),
-                    color = if (consoleActive) YonboxColors.Emerald.copy(alpha = 0.22f)
-                    else YonboxColors.BrandBlue.copy(alpha = 0.30f)
+                    color = when {
+                        consoleActive -> YonboxColors.Emerald.copy(alpha = 0.22f)
+                        isConnected -> YonboxColors.Emerald.copy(alpha = 0.22f)
+                        else -> YonboxColors.BrandBlue.copy(alpha = 0.30f)
+                    }
                 ) {
                     Text(
-                        text = if (consoleActive) "AKTIF · ${targetHz}Hz" else "BETA",
+                        text = when {
+                            consoleActive -> "AKTIF · ${targetHz}Hz"
+                            isConnected -> "PREMIUM"
+                            else -> "LITE · TANPA ADB"
+                        },
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (consoleActive) YonboxColors.Emerald else YonboxColors.BrandBlueBright,
+                        color = if (consoleActive || isConnected) YonboxColors.Emerald else YonboxColors.BrandBlueBright,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                     )
@@ -431,12 +498,13 @@ private fun YonboxConsoleEntryCard(
             }
 
             Text(
-                text = if (consoleActive) {
-                    "Mode Konsol aktif — Home & navigasi terkunci ke Yonbox Console. GPU, CPU & jaringan difokuskan penuh."
-                } else if (isConnected) {
-                    "Mode konsol layar penuh khusus game. Mengisolasi app lain, memblokir notifikasi, dan dilengkapi Yonbox Sidekick."
-                } else {
-                    "Butuh Koneksi Langsung (ADB) atau Shizuku untuk mengaktifkan isolasi penuh Yonbox Console."
+                text = when {
+                    consoleActive ->
+                        "Mode Konsol aktif — Home & navigasi terkunci ke Yonbox Console. GPU, CPU & jaringan difokuskan penuh."
+                    isConnected ->
+                        "Mode konsol layar penuh khusus game. Mengisolasi app lain, memblokir notifikasi, dan dilengkapi Yonbox Sidekick."
+                    else ->
+                        "Langsung buka Yonbox Console Lite (rak game layar penuh & telemetri) tanpa ADB. Isolasi penuh tersedia di mode Premium."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = YonboxColors.NeutralWhite.copy(alpha = 0.78f)
@@ -456,7 +524,11 @@ private fun YonboxConsoleEntryCard(
                     Icon(YonboxIcons.Play, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (consoleActive) "Buka Konsol" else "Masuk Konsol",
+                        text = when {
+                            consoleActive -> "Buka Konsol"
+                            isConnected -> "Masuk Konsol"
+                            else -> "Buka Console Lite"
+                        },
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
@@ -487,6 +559,28 @@ private fun YonboxConsoleEntryCard(
                         Text(
                             text = "Cairkan $pendingThawCount App",
                             style = MaterialTheme.typography.labelLarge,
+                            color = YonboxColors.Amber
+                        )
+                    }
+                } else if (!isConnected) {
+                    OutlinedButton(
+                        onClick = onOpenConsolePremiumInfo,
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, YonboxColors.Amber.copy(alpha = 0.65f)),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Icon(
+                            YonboxIcons.Crown,
+                            contentDescription = null,
+                            tint = YonboxColors.Amber,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "Isolasi Penuh",
+                            style = MaterialTheme.typography.labelSmall,
                             color = YonboxColors.Amber
                         )
                     }
@@ -786,6 +880,7 @@ private fun MinimalGameRow(
     caps: DeviceCapabilities,
     telemetry: DeviceTelemetry,
     reportedGameFps: Int?,
+    isPremiumUnlocked: Boolean,
     enabled: Boolean,
     onClickCard: () -> Unit,
     onQuickLaunch: () -> Unit
@@ -826,28 +921,39 @@ private fun MinimalGameRow(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    MinimalBadge(
-                        text = profile.smartMode.label,
-                        highlighted = profile.smartMode != SmartProfileMode.NORMAL,
-                        isSuccess = active
-                    )
-                    val summary = if (profile.smartMode == SmartProfileMode.NORMAL) {
-                        "Maks ${resolved.maxSupportedFps} FPS"
+                    if (!isPremiumUnlocked) {
+                        StandardBadge(text = "Standar")
+                        Text(
+                            text = "Buka langsung · Profil butuh ADB",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     } else {
-                        buildString {
-                            append(if (resolved.downscale == DownscalePreset.ORIGINAL) "Asli" else resolved.downscale.shortLabel)
-                            if (resolved.fpsTarget != FpsTarget.DEFAULT) {
-                                append(" · ")
-                                append(resolved.fpsTarget.label)
+                        MinimalBadge(
+                            text = profile.smartMode.label,
+                            highlighted = profile.smartMode != SmartProfileMode.NORMAL,
+                            isSuccess = active
+                        )
+                        val summary = if (profile.smartMode == SmartProfileMode.NORMAL) {
+                            "Maks ${resolved.maxSupportedFps} FPS"
+                        } else {
+                            buildString {
+                                append(if (resolved.downscale == DownscalePreset.ORIGINAL) "Asli" else resolved.downscale.shortLabel)
+                                if (resolved.fpsTarget != FpsTarget.DEFAULT) {
+                                    append(" · ")
+                                    append(resolved.fpsTarget.label)
+                                }
                             }
                         }
+                        Text(
+                            text = summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
                     }
-                    Text(
-                        text = summary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
                 }
             }
 
@@ -860,7 +966,7 @@ private fun MinimalGameRow(
             ) {
                 Icon(
                     imageVector = YonboxIcons.Play,
-                    contentDescription = "Apply & Buka",
+                    contentDescription = if (isPremiumUnlocked) "Apply & Buka" else "Buka Game",
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -875,7 +981,9 @@ private fun ProfileEditorSheet(
     caps: DeviceCapabilities,
     telemetry: DeviceTelemetry,
     reportedGameFps: Int?,
+    isPremiumUnlocked: Boolean,
     onSaveAndApply: (AppProfile, Boolean) -> Unit,
+    onLaunchStandard: () -> Unit,
     onOptimizeArt: () -> Unit,
     onReset: () -> Unit,
     onHide: () -> Unit
@@ -926,7 +1034,14 @@ private fun ProfileEditorSheet(
         Spacer(modifier = Modifier.height(12.dp))
 
         // Smart Mode Selector (5 Per-App Modes)
-        Text("Mode Profil App", style = MaterialTheme.typography.labelLarge)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Mode Profil App", style = MaterialTheme.typography.labelLarge)
+            PremiumBadge(unlocked = isPremiumUnlocked, compact = !isPremiumUnlocked)
+        }
         Spacer(modifier = Modifier.height(6.dp))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1048,7 +1163,11 @@ private fun ProfileEditorSheet(
                 shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(vertical = 8.dp)
             ) {
-                Icon(YonboxIcons.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(
+                    imageVector = if (isPremiumUnlocked) YonboxIcons.Bolt else YonboxIcons.Lock,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp)
+                )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text("ART Anti-Stutter", style = MaterialTheme.typography.labelSmall)
             }
@@ -1066,23 +1185,49 @@ private fun ProfileEditorSheet(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            OutlinedButton(
-                onClick = { onSaveAndApply(previewProfile, false) },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp)
+        if (isPremiumUnlocked) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Terapkan")
+                OutlinedButton(
+                    onClick = { onSaveAndApply(previewProfile, false) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Terapkan")
+                }
+                Button(
+                    onClick = { onSaveAndApply(previewProfile, true) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Apply & Buka")
+                }
             }
-            Button(
-                onClick = { onSaveAndApply(previewProfile, true) },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp)
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Apply & Buka")
+                OutlinedButton(
+                    onClick = { onSaveAndApply(previewProfile, false) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(YonboxIcons.Lock, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Terapkan", style = MaterialTheme.typography.labelLarge)
+                }
+                Button(
+                    onClick = onLaunchStandard,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(YonboxIcons.Play, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Buka Game")
+                }
             }
         }
 

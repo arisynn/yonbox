@@ -14,6 +14,7 @@ import id.yonbox.app.data.SmartProfileMode
 import id.yonbox.app.service.ConsoleGuardService
 import id.yonbox.app.service.SessionNotificationHelper
 import id.yonbox.app.service.UltraBatteryWatcherService
+import id.yonbox.app.shell.ActiveBackend
 import id.yonbox.app.shell.ExecResult
 import id.yonbox.app.shell.HybridCommandExecutor
 import kotlinx.coroutines.Dispatchers
@@ -148,11 +149,17 @@ class ToolboxController(
     }
 
     suspend fun setFocusDnd(enable: Boolean): ActionOutcome {
+        if (executor.resolveActiveBackend() == ActiveBackend.NONE) {
+            return NativeSystemHelper.setFocusDndNative(appContext, enable)
+        }
         val res = executor.exec(CommandBuilder.buildFocusDndCommand(enable))
         return res.toOutcome(if (enable) "Sistem: Focus DND aktif." else "Sistem: Focus DND dimatikan.")
     }
 
     suspend fun setLockBrightness(lockManual: Boolean): ActionOutcome {
+        if (executor.resolveActiveBackend() == ActiveBackend.NONE) {
+            return NativeSystemHelper.setLockBrightnessNative(appContext, lockManual)
+        }
         val res = executor.exec(CommandBuilder.buildLockBrightnessCommand(lockManual))
         return res.toOutcome(
             if (lockManual) "Kecerahan dikunci (Auto-Brightness dimatikan)."
@@ -180,6 +187,16 @@ class ToolboxController(
         val ultra = repository.ultraBattery.value
         if (ultra.active) {
             return deactivateUltraBattery()
+        }
+        if (executor.resolveActiveBackend() == ActiveBackend.NONE) {
+            if (NativeSystemHelper.hasDndPolicyAccess(appContext) && NativeSystemHelper.isDndEnabled(appContext)) {
+                NativeSystemHelper.setFocusDndNative(appContext, false)
+            }
+            if (restoreAutoBrightness && NativeSystemHelper.canWriteSystemSettings(appContext)) {
+                NativeSystemHelper.setLockBrightnessNative(appContext, false)
+            }
+            SessionNotificationHelper.dismiss(appContext)
+            return ActionOutcome(true, "Pengaturan Standar dipulihkan ke normal.")
         }
         val base = CommandBuilder.buildRestoreSessionNormal(capabilities)
         val cmd = if (restoreAutoBrightness) "$base\n${CommandBuilder.buildLockBrightnessCommand(false)}" else base
@@ -617,9 +634,19 @@ class ToolboxController(
         forceRestart: Boolean = false
     ): ActionOutcome {
         val current = repository.consoleSnapshot.value
+        val hasShell = executor.resolveActiveBackend() != ActiveBackend.NONE
         if (current.active) {
             repository.saveConsoleSnapshot(current.copy(activeGamePackage = packageName))
             ConsoleGuardService.refreshNotification(appContext)
+        }
+
+        if (!hasShell) {
+            val launched = resumeOrLaunchPackage(packageName)
+            return if (launched) {
+                ActionOutcome(true, "Membuka game di Yonbox Console Lite.")
+            } else {
+                ActionOutcome(false, "Gagal membuka $packageName.")
+            }
         }
 
         val alreadyRunning = !forceRestart && isPackageRunning(packageName)
@@ -714,10 +741,21 @@ class ToolboxController(
 
     suspend fun readThermalHeadroom(): Float? {
         if (!capabilities.supportsThermalHeadroom) return null
+        NativeSystemHelper.readThermalHeadroomNative(appContext)?.let { return it }
+        if (executor.resolveActiveBackend() == ActiveBackend.NONE) return null
         val res = executor.exec(CommandBuilder.buildReadThermalHeadroomCommand())
         if (!res.isSuccess) return null
         return Regex("([0-9]+\\.[0-9]+|[0-9]+)").find(res.output.substringAfter("seconds:", res.output))
             ?.groupValues?.getOrNull(1)?.toFloatOrNull()
+    }
+
+    fun launchGameStandard(profile: AppProfile): ActionOutcome {
+        val ok = launchPackage(profile.packageName)
+        return if (ok) {
+            ActionOutcome(true, "${profile.appLabel} dibuka (Mode Standar).")
+        } else {
+            ActionOutcome(false, "Gagal membuka ${profile.appLabel}.")
+        }
     }
 
     suspend fun measureNetworkPing(): Pair<Int, Int>? = withContext(Dispatchers.IO) {

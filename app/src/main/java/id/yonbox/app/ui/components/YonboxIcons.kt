@@ -511,6 +511,27 @@ object YonboxIcons {
         )
     }
 
+    val Unlock: ImageVector by lazy {
+        svgIcon(
+            "Unlock",
+            listOf(
+                "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z",
+                "M7 11V7a5 5 0 0 1 9.9-1"
+            )
+        )
+    }
+
+    /** Crisp Lucide crown icon for free ADB-unlocked Premium tier */
+    val Crown: ImageVector by lazy {
+        svgIcon(
+            "Crown",
+            listOf(
+                "M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294Z",
+                "M5 21h14"
+            )
+        )
+    }
+
     val Image: ImageVector by lazy {
         svgIcon(
             "Image",

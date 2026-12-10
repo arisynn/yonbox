@@ -47,17 +47,23 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import id.yonbox.app.domain.FeatureAccess
 import id.yonbox.app.shell.ActiveBackend
 import id.yonbox.app.shell.AdbState
 import id.yonbox.app.shell.ShizukuState
 import id.yonbox.app.ui.YonboxViewModel
+import id.yonbox.app.ui.components.PremiumBadge
 import id.yonbox.app.ui.components.YonboxIcons
 import id.yonbox.app.ui.theme.YonboxColors
 
 @Composable
-fun ConnectionScreen(vm: YonboxViewModel) {
+fun ConnectionScreen(
+    vm: YonboxViewModel,
+    onOpenPremiumOverview: () -> Unit
+) {
     val context = LocalContext.current
     val activeBackend by vm.activeBackend.collectAsState()
+    val isPremium = FeatureAccess.isPremiumUnlocked(activeBackend)
     val shizukuState by vm.shizuku.state.collectAsState()
     val shizukuUid by vm.shizuku.uid.collectAsState()
     val adbState by vm.wirelessAdb.state.collectAsState()
@@ -98,12 +104,66 @@ fun ConnectionScreen(vm: YonboxViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text(
-                text = "Pilih salah satu metode koneksi di bawah.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 2.dp)
-            )
+            Surface(
+                onClick = onOpenPremiumOverview,
+                shape = RoundedCornerShape(16.dp),
+                color = if (isPremium) {
+                    YonboxColors.Emerald.copy(alpha = 0.10f)
+                } else {
+                    YonboxColors.Amber.copy(alpha = 0.10f)
+                },
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (isPremium) YonboxColors.Emerald.copy(alpha = 0.42f)
+                    else YonboxColors.Amber.copy(alpha = 0.40f)
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = YonboxIcons.Crown,
+                            contentDescription = null,
+                            tint = if (isPremium) YonboxColors.Emerald else YonboxColors.Amber,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Text(
+                            text = if (isPremium) {
+                                "Mode Premium Aktif · ${activeBackend.label}"
+                            } else {
+                                "Aktifkan Fitur Premium (100% Gratis)"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        PremiumBadge(unlocked = isPremium, compact = true)
+                    }
+                    Text(
+                        text = if (isPremium) {
+                            "Seluruh fitur tingkat sistem (Profil Per-App, Console Isolasi Penuh, Hemat Ultra, Kunci Hz) sudah terbuka."
+                        } else {
+                            "Pilih Koneksi Langsung (Wireless ADB) atau Shizuku di bawah untuk membuka semua fitur Premium secara otomatis tanpa biaya."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "Lihat perbandingan fitur Standar vs Premium →",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isPremium) YonboxColors.Emerald else YonboxColors.Amber,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
         }
 
         // 1. Koneksi Langsung (Direct Connect with Shizuku-style Notification Pairing + Step-by-Step Guide)
