@@ -368,7 +368,7 @@ private fun YonboxConsoleScreen(
                 isBusy = isActionBusy,
                 onCleanRam = {
                     if (effectiveLiteMode) {
-                        bannerMessage = "Bersihkan RAM adalah fitur Premium (Gratis via ADB/Shizuku di tab Koneksi)."
+                        bannerMessage = "Bersihkan RAM memerlukan akses ADB di tab Koneksi."
                     } else if (!isActionBusy) {
                         isActionBusy = true
                         scope.launch {
@@ -380,7 +380,7 @@ private fun YonboxConsoleScreen(
                 },
                 onOpenExceptions = { showExceptionsDialog = true },
                 onTapLiteBadge = {
-                    bannerMessage = "Console Lite (Tanpa ADB) · Hubungkan ADB/Shizuku gratis untuk isolasi penuh & Sidekick."
+                    bannerMessage = "Console Lite (Tanpa ADB) · Hubungkan ADB di tab Koneksi untuk isolasi penuh & Sidekick."
                 },
                 onRequestExit = {
                     if (effectiveLiteMode) {
@@ -494,7 +494,7 @@ private fun YonboxConsoleScreen(
                     },
                     onOpenProfile = {
                         if (effectiveLiteMode) {
-                            bannerMessage = "Profil Per-Game (Scale & FPS) adalah fitur Premium (Gratis via ADB/Shizuku)."
+                            bannerMessage = "Profil Per-Game (Scale & FPS) memerlukan akses ADB di tab Koneksi."
                         } else {
                             showProfileDialogFor = selectedApp
                         }
@@ -1160,7 +1160,7 @@ private fun ConsoleHeroFooter(
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(if (isLiteMode) "Profil (Premium)" else "Atur Profil")
+                Text(if (isLiteMode) "Profil (ADB)" else "Atur Profil")
             }
 
             if (isRunning) {

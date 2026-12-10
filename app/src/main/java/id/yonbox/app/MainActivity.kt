@@ -206,7 +206,7 @@ private fun YonboxRoot(vm: YonboxViewModel) {
                         color = if (connected) {
                             YonboxColors.Emerald.copy(alpha = 0.14f)
                         } else {
-                            YonboxColors.Amber.copy(alpha = 0.15f)
+                            MaterialTheme.colorScheme.surfaceVariant
                         },
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
@@ -217,26 +217,24 @@ private fun YonboxRoot(vm: YonboxViewModel) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            if (connected) {
-                                Icon(
-                                    imageVector = YonboxIcons.Crown,
-                                    contentDescription = null,
-                                    tint = YonboxColors.Emerald,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(YonboxColors.Amber)
-                                )
-                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (connected) YonboxColors.Emerald
+                                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                    )
+                            )
                             Text(
-                                text = if (connected) "Premium" else "Standar",
+                                text = when (activeBackend) {
+                                    ActiveBackend.WIRELESS_ADB -> "UID 2000"
+                                    ActiveBackend.SHIZUKU -> "Shizuku"
+                                    ActiveBackend.NONE -> "Tanpa ADB"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (connected) YonboxColors.Emerald else YonboxColors.Amber
+                                fontWeight = FontWeight.Medium,
+                                color = if (connected) YonboxColors.Emerald else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }

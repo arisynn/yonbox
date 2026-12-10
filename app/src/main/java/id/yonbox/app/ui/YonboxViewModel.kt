@@ -24,6 +24,7 @@ import id.yonbox.app.domain.ConsoleModeOptions
 import id.yonbox.app.domain.FeatureAccess
 import id.yonbox.app.domain.NativeSystemHelper
 import id.yonbox.app.service.PairingNotificationService
+import id.yonbox.app.service.PerformanceHudService
 import id.yonbox.app.shell.ActiveBackend
 import id.yonbox.app.shell.BackendPreference
 import id.yonbox.app.update.ReleaseUpdateInfo
@@ -144,6 +145,23 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
     private val _brightnessLocked = MutableStateFlow(NativeSystemHelper.isBrightnessLockedManual(application))
     val brightnessLocked: StateFlow<Boolean> = _brightnessLocked.asStateFlow()
 
+    private val _brightnessPercent = MutableStateFlow(NativeSystemHelper.getBrightnessPercent(application))
+    val brightnessPercent: StateFlow<Int> = _brightnessPercent.asStateFlow()
+
+    private val _screenTimeoutMs = MutableStateFlow(NativeSystemHelper.getScreenTimeoutMs(application))
+    val screenTimeoutMs: StateFlow<Int> = _screenTimeoutMs.asStateFlow()
+
+    private val _mediaVolumePercent = MutableStateFlow(NativeSystemHelper.getMediaVolumePercent(application))
+    val mediaVolumePercent: StateFlow<Int> = _mediaVolumePercent.asStateFlow()
+
+    private val _ringerMuted = MutableStateFlow(NativeSystemHelper.isRingerMuted(application))
+    val ringerMuted: StateFlow<Boolean> = _ringerMuted.asStateFlow()
+
+    private val _touchFeedbackMuted = MutableStateFlow(NativeSystemHelper.isTouchFeedbackMuted(application))
+    val touchFeedbackMuted: StateFlow<Boolean> = _touchFeedbackMuted.asStateFlow()
+
+    val hudOverlayActive: StateFlow<Boolean> = PerformanceHudService.isActive
+
     private val _fastAnimationsActive = MutableStateFlow(false)
     val fastAnimationsActive: StateFlow<Boolean> = _fastAnimationsActive.asStateFlow()
 
@@ -167,12 +185,20 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
             val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
                 status == BatteryManager.BATTERY_STATUS_FULL
             val pct = ((level * 100f) / scale).roundToInt()
+            val voltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
+            val power = NativeSystemHelper.readBatteryPowerMetrics(app, voltageMv)
+            val (availRam, totalRam) = NativeSystemHelper.readMemoryGb(app)
             val display = readDisplayMetrics()
             _telemetry.update {
                 it.copy(
                     batteryTempC = tempTenths / 10f,
                     batteryLevel = pct,
                     isCharging = charging,
+                    batteryVoltageMv = power.voltageMv,
+                    batteryCurrentMa = power.currentMa,
+                    batteryPowerWatts = power.powerWatts,
+                    availRamGb = availRam,
+                    totalRamGb = totalRam,
                     displayWidth = display.first,
                     displayHeight = display.second,
                     refreshRateHz = display.third
@@ -185,6 +211,9 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         registerBatteryReceiver()
         refreshInstalledApps()
         wirelessAdb.startMdnsDiscovery()
+        viewModelScope.launch {
+            wirelessAdb.tryAutoRestoreConnection()
+        }
         checkForUpdates(force = true, silent = true)
         observeBackendForGameHints()
     }
@@ -228,6 +257,69 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
     fun syncNativeSystemStates() {
         _focusDndActive.value = NativeSystemHelper.isDndEnabled(app)
         _brightnessLocked.value = NativeSystemHelper.isBrightnessLockedManual(app)
+        _brightnessPercent.value = NativeSystemHelper.getBrightnessPercent(app)
+        _screenTimeoutMs.value = NativeSystemHelper.getScreenTimeoutMs(app)
+        _mediaVolumePercent.value = NativeSystemHelper.getMediaVolumePercent(app)
+        _ringerMuted.value = NativeSystemHelper.isRingerMuted(app)
+        _touchFeedbackMuted.value = NativeSystemHelper.isTouchFeedbackMuted(app)
+    }
+
+    fun togglePerformanceHud() {
+        if (PerformanceHudService.isActive.value) {
+            PerformanceHudService.stop(app)
+            _events.tryEmit(ActionOutcome(true, "Monitor HUD dimatikan."))
+            return
+        }
+        if (!NativeSystemHelper.canDrawOverlays(app)) {
+            NativeSystemHelper.openOverlayPermissionSettings(app)
+            _events.tryEmit(ActionOutcome(false, "Izinkan 'Tampilkan di atas aplikasi lain' untuk Yonbox, lalu aktifkan Monitor HUD lagi."))
+            return
+        }
+        PerformanceHudService.start(app)
+        _events.tryEmit(ActionOutcome(true, "Monitor HUD aktif — geser pill untuk memindahkan posisi."))
+    }
+
+    fun setBrightnessPreset(percent: Int) {
+        val res = NativeSystemHelper.setBrightnessPercentNative(app, percent)
+        if (res.success) {
+            _brightnessPercent.value = percent
+            _brightnessLocked.value = true
+        }
+        _events.tryEmit(res)
+    }
+
+    fun setScreenTimeoutPreset(timeoutMs: Int) {
+        val res = NativeSystemHelper.setScreenTimeoutNative(app, timeoutMs)
+        if (res.success) {
+            _screenTimeoutMs.value = timeoutMs
+        }
+        _events.tryEmit(res)
+    }
+
+    fun setMediaVolumePreset(percent: Int) {
+        val res = NativeSystemHelper.setMediaVolumePercentNative(app, percent)
+        if (res.success) {
+            _mediaVolumePercent.value = percent
+        }
+        _events.tryEmit(res)
+    }
+
+    fun toggleRingerMute() {
+        val next = !_ringerMuted.value
+        val res = NativeSystemHelper.setRingerMutedNative(app, next)
+        if (res.success) {
+            _ringerMuted.value = next
+        }
+        _events.tryEmit(res)
+    }
+
+    fun toggleTouchFeedbackMute() {
+        val next = !_touchFeedbackMuted.value
+        val res = NativeSystemHelper.setTouchFeedbackMutedNative(app, next)
+        if (res.success) {
+            _touchFeedbackMuted.value = next
+        }
+        _events.tryEmit(res)
     }
 
     fun launchGameDirect(profile: AppProfile) {
@@ -593,8 +685,11 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun refreshDisplayTelemetryOnly() {
         val display = readDisplayMetrics()
+        val (availRam, totalRam) = NativeSystemHelper.readMemoryGb(app)
         _telemetry.update {
             it.copy(
+                availRamGb = availRam,
+                totalRamGb = totalRam,
                 displayWidth = display.first,
                 displayHeight = display.second,
                 refreshRateHz = display.third

@@ -132,6 +132,16 @@
                 android:value="Guards Console Mode against Recents/Overview switching and provides instant restore." />
         </service>
 
+        <!-- Lightweight 100% No-ADB Floating Performance HUD (FPS/Hz, Temp, Power, RAM) -->
+        <service
+            android:name=".service.PerformanceHudService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Displays a lightweight floating FPS, temperature, power draw, and RAM telemetry HUD over games without ADB." />
+        </service>
+
         <!-- Safety Failsafe: disables ConsoleHomeAlias cleanly if device reboots unexpectedly while Console Mode is active -->
         <receiver
             android:name=".service.ConsoleBootReceiver"

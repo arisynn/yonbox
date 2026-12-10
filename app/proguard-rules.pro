@@ -1,7 +1,8 @@
-# Keep Yonbox AIDL, Shizuku UserService & app_process SuspendAppHelper (loaded via reflection inside UID 2000)
+# Keep Yonbox AIDL, Shizuku UserService & app_process helpers (loaded via reflection inside UID 2000)
 -keep class id.yonbox.app.shell.IShellUserService* { *; }
 -keep class id.yonbox.app.shell.ShellUserService { *; }
 -keep class id.yonbox.app.shell.SuspendAppHelper { *; }
+-keep class id.yonbox.app.shell.YonboxShellDaemon { *; }
 -keep class org.lsposed.hiddenapibypass.** { *; }
 -dontwarn org.lsposed.hiddenapibypass.**
 

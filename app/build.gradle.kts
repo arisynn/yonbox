@@ -11,8 +11,8 @@ android {
     namespace = "id.yonbox.app"
     compileSdk = 35
 
-    val appVersionCode = 202
-    val appVersionName = "0.2.2"
+    val appVersionCode = 203
+    val appVersionName = "0.2.3"
 
     defaultConfig {
         applicationId = "id.yonbox.app"

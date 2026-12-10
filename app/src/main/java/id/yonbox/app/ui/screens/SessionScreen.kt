@@ -58,12 +58,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.yonbox.app.data.InstalledAppInfo
 import id.yonbox.app.data.ProfileRepository
 import id.yonbox.app.domain.FeatureAccess
+import id.yonbox.app.domain.NativeSystemHelper
 import id.yonbox.app.domain.PremiumFeature
 import id.yonbox.app.domain.UltraBatteryEngine
 import id.yonbox.app.domain.UltraBatteryOptions
@@ -81,6 +83,7 @@ fun SessionScreen(
     vm: YonboxViewModel,
     onRequirePremium: (PremiumFeature?) -> Unit
 ) {
+    val context = LocalContext.current
     val telemetry by vm.telemetry.collectAsState()
     val whitelist by vm.whitelist.collectAsState()
     val ultraState by vm.ultraBattery.collectAsState()
@@ -91,6 +94,12 @@ fun SessionScreen(
     val isBusy by vm.isBusy.collectAsState()
     val focusDnd by vm.focusDndActive.collectAsState()
     val brightnessLocked by vm.brightnessLocked.collectAsState()
+    val brightnessPct by vm.brightnessPercent.collectAsState()
+    val screenTimeoutMs by vm.screenTimeoutMs.collectAsState()
+    val mediaVolPct by vm.mediaVolumePercent.collectAsState()
+    val ringerMuted by vm.ringerMuted.collectAsState()
+    val touchFeedbackMuted by vm.touchFeedbackMuted.collectAsState()
+    val hudActive by vm.hudOverlayActive.collectAsState()
     val fastAnim by vm.fastAnimationsActive.collectAsState()
     val activeSessionLabel by vm.activeSystemSessionLabel.collectAsState()
     val caps = vm.capabilities
@@ -157,8 +166,7 @@ fun SessionScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text("Status Sistem", style = MaterialTheme.typography.titleSmall)
-                                StandardBadge("Tanpa ADB")
+                                Text("Status Perangkat", style = MaterialTheme.typography.titleSmall)
                             }
                             Text(
                                 text = "Terpisah dari profil per-app di Permainan",
@@ -212,6 +220,53 @@ fun SessionScreen(
                         )
                     }
 
+                    if (telemetry.totalRamGb > 0f || telemetry.batteryPowerWatts > 0.05f || telemetry.batteryVoltageMv > 0) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val ramLabel = if (telemetry.totalRamGb > 0f) {
+                                String.format(Locale.US, "%.1f / %.0f GB", telemetry.availRamGb, telemetry.totalRamGb)
+                            } else "--"
+                            val powerLabel = when {
+                                telemetry.batteryPowerWatts > 0.05f ->
+                                    String.format(Locale.US, "%.1fW · %dmA", telemetry.batteryPowerWatts, telemetry.batteryCurrentMa)
+                                telemetry.batteryVoltageMv > 0 ->
+                                    String.format(Locale.US, "%.2fV", telemetry.batteryVoltageMv / 1000f)
+                                else -> "--"
+                            }
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("RAM Bebas", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(ramLabel, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(if (telemetry.isCharging) "Daya Cas" else "Daya", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(powerLabel, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+
                     telemetry.thermalHeadroom?.let { hr ->
                         Spacer(modifier = Modifier.height(14.dp))
                         val clamped = hr.coerceIn(0f, 1f)
@@ -242,7 +297,7 @@ fun SessionScreen(
             }
         }
 
-        // 1B. Standard (No-ADB) System Controls
+        // 1B. Local (No-ADB) Controls
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -253,17 +308,27 @@ fun SessionScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Kontrol Standar",
+                        text = "Kontrol Lokal",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    StandardBadge("Langsung Jalan · Tanpa ADB")
+                    StandardBadge("Tanpa ADB")
                 }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    UtilityToggleTile(
+                        modifier = Modifier.weight(1f),
+                        icon = YonboxIcons.Fps,
+                        title = "Monitor HUD",
+                        subtitle = if (hudActive) "Overlay aktif di layar" else "FPS, suhu, daya & RAM",
+                        active = hudActive,
+                        enabled = !isBusy,
+                        locked = false,
+                        onClick = { vm.togglePerformanceHud() }
+                    )
                     UtilityToggleTile(
                         modifier = Modifier.weight(1f),
                         icon = YonboxIcons.Focus,
@@ -274,68 +339,155 @@ fun SessionScreen(
                         locked = false,
                         onClick = { vm.toggleFocusDnd() }
                     )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     UtilityToggleTile(
                         modifier = Modifier.weight(1f),
                         icon = YonboxIcons.Sun,
                         title = "Kunci Layar",
-                        subtitle = if (brightnessLocked) "Auto-terang mati" else "Anti redup tiba-tiba",
+                        subtitle = if (brightnessLocked) "Manual ($brightnessPct%)" else "Anti redup tiba-tiba",
                         active = brightnessLocked,
                         enabled = !isBusy,
                         locked = false,
                         onClick = { vm.toggleBrightnessLock() }
                     )
+                    UtilityToggleTile(
+                        modifier = Modifier.weight(1f),
+                        icon = YonboxIcons.BellRing,
+                        title = "Senyap Dering",
+                        subtitle = if (ringerMuted) "Dering senyap · media on" else "Dering normal",
+                        active = ringerMuted,
+                        enabled = !isBusy,
+                        locked = false,
+                        onClick = { vm.toggleRingerMute() }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    UtilityToggleTile(
+                        modifier = Modifier.weight(1f),
+                        icon = YonboxIcons.Bolt,
+                        title = "Getar & Sentuh",
+                        subtitle = if (touchFeedbackMuted) "Getar/suara sentuh mati" else "Bawaan HP",
+                        active = touchFeedbackMuted,
+                        enabled = !isBusy,
+                        locked = false,
+                        onClick = { vm.toggleTouchFeedbackMute() }
+                    )
+                    UtilityToggleTile(
+                        modifier = Modifier.weight(1f),
+                        icon = YonboxIcons.Settings,
+                        title = "Setelan Layar",
+                        subtitle = "Buka Refresh Rate HP",
+                        active = false,
+                        enabled = !isBusy,
+                        locked = false,
+                        onClick = { NativeSystemHelper.openDisplaySettings(context) }
+                    )
+                }
+
+                // Quick Display & Audio Presets Card (100% No-ADB)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Kecerahan Layar", style = MaterialTheme.typography.labelLarge)
+                            Text("$brightnessPct%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(25, 50, 75, 100).forEach { pct ->
+                                FilterChip(
+                                    selected = brightnessLocked && kotlin.math.abs(brightnessPct - pct) <= 6,
+                                    onClick = { vm.setBrightnessPreset(pct) },
+                                    label = { Text("$pct%", style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Timeout Layar", style = MaterialTheme.typography.labelLarge)
+                            val timeoutText = if (screenTimeoutMs >= 60_000) "${screenTimeoutMs / 60_000} menit" else "${screenTimeoutMs / 1000} detik"
+                            Text(timeoutText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                60_000 to "1m",
+                                300_000 to "5m",
+                                600_000 to "10m",
+                                1_800_000 to "30m"
+                            ).forEach { (ms, label) ->
+                                FilterChip(
+                                    selected = screenTimeoutMs == ms,
+                                    onClick = { vm.setScreenTimeoutPreset(ms) },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Volume Media", style = MaterialTheme.typography.labelLarge)
+                            Text("$mediaVolPct%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(0, 40, 75, 100).forEach { pct ->
+                                FilterChip(
+                                    selected = kotlin.math.abs(mediaVolPct - pct) <= 6,
+                                    onClick = { vm.setMediaVolumePreset(pct) },
+                                    label = { Text(if (pct == 0) "Senyap" else "$pct%", style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        // 2. Premium (Free via ADB / Shizuku) Section Header
+        // 2. System-Level (ADB / UID 2000) Section Header
         item {
-            Surface(
-                onClick = { onRequirePremium(null) },
-                shape = RoundedCornerShape(14.dp),
-                color = if (isPremium) {
-                    YonboxColors.Emerald.copy(alpha = 0.08f)
-                } else {
-                    YonboxColors.Amber.copy(alpha = 0.10f)
-                },
-                border = BorderStroke(
-                    1.dp,
-                    if (isPremium) YonboxColors.Emerald.copy(alpha = 0.30f)
-                    else YonboxColors.Amber.copy(alpha = 0.35f)
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onRequirePremium(null) }
+                    .padding(horizontal = 2.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = YonboxIcons.Crown,
-                        contentDescription = null,
-                        tint = if (isPremium) YonboxColors.Emerald else YonboxColors.Amber,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Fitur Premium (Sistem)",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (isPremium) {
-                                "Terbuka gratis melalui ${activeBackend.label}"
-                            } else {
-                                "100% gratis · Hubungkan ADB/Shizuku untuk membuka"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    PremiumBadge(unlocked = isPremium, compact = true)
-                }
+                Text(
+                    text = "Kontrol Sistem",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                PremiumBadge(unlocked = isPremium, compact = false)
             }
         }
 
@@ -486,7 +638,7 @@ fun SessionScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 if (isPremium) "Pilih App & Aktifkan Hemat Ultra"
-                                else "Hemat Baterai Ultra (Premium)"
+                                else "Hemat Baterai Ultra (Butuh ADB)"
                             )
                         }
                     }
@@ -1204,8 +1356,8 @@ private fun UtilityToggleTile(
                 } else if (locked) {
                     Icon(
                         imageVector = YonboxIcons.Lock,
-                        contentDescription = "Premium (ADB)",
-                        tint = YonboxColors.Amber,
+                        contentDescription = "Butuh ADB",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(15.dp)
                     )
                 }

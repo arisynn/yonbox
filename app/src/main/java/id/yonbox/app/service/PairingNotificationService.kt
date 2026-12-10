@@ -275,6 +275,10 @@ class PairingReplyReceiver : BroadcastReceiver() {
                 if (paired) {
                     delay(600)
                     val (connected, _) = app.wirelessAdbExecutor.autoConnect()
+                    if (connected) {
+                        app.repository.setBackendPreference(id.yonbox.app.shell.BackendPreference.WIRELESS_ADB)
+                        app.hybridExecutor.setPreference(id.yonbox.app.shell.BackendPreference.WIRELESS_ADB)
+                    }
                     PairingNotificationService.stop(context)
                     delay(200)
                     nm.notify(

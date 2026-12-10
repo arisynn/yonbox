@@ -42,15 +42,16 @@ fun PremiumBadge(
     modifier: Modifier = Modifier,
     compact: Boolean = false
 ) {
+    if (unlocked && compact) return
     val bg = if (unlocked) {
         YonboxColors.Emerald.copy(alpha = 0.14f)
     } else {
-        YonboxColors.Amber.copy(alpha = 0.16f)
+        MaterialTheme.colorScheme.surfaceVariant
     }
     val fg = if (unlocked) {
         YonboxColors.Emerald
     } else {
-        YonboxColors.Amber
+        MaterialTheme.colorScheme.onSurfaceVariant
     }
     Row(
         modifier = modifier
@@ -61,16 +62,16 @@ fun PremiumBadge(
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Icon(
-            imageVector = if (unlocked) YonboxIcons.Crown else YonboxIcons.Lock,
+            imageVector = if (unlocked) YonboxIcons.Check else YonboxIcons.Lock,
             contentDescription = null,
             tint = fg,
             modifier = Modifier.size(if (compact) 10.dp else 11.dp)
         )
         Text(
-            text = if (compact) "PREMIUM" else if (unlocked) "PREMIUM · AKTIF" else "PREMIUM · ADB",
+            text = if (unlocked) "ADB Aktif" else "Butuh ADB",
             style = MaterialTheme.typography.labelSmall,
             color = fg,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.Medium
         )
     }
 }
@@ -83,17 +84,11 @@ fun StandardBadge(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
             .padding(horizontal = 7.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Icon(
-            imageVector = YonboxIcons.Check,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(11.dp)
-        )
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
@@ -119,7 +114,7 @@ fun PremiumUnlockSheetContent(
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Hero Header
+        // Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -127,32 +122,32 @@ fun PremiumUnlockSheetContent(
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(42.dp)
                     .clip(CircleShape)
                     .background(
-                        if (unlocked) YonboxColors.Emerald.copy(alpha = 0.16f)
-                        else YonboxColors.Amber.copy(alpha = 0.18f)
+                        if (unlocked) YonboxColors.Emerald.copy(alpha = 0.14f)
+                        else MaterialTheme.colorScheme.surfaceVariant
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = YonboxIcons.Crown,
+                    imageVector = if (unlocked) YonboxIcons.Check else YonboxIcons.Connection,
                     contentDescription = null,
-                    tint = if (unlocked) YonboxColors.Emerald else YonboxColors.Amber,
-                    modifier = Modifier.size(22.dp)
+                    tint = if (unlocked) YonboxColors.Emerald else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (unlocked) "Yonbox Premium Aktif" else "Yonbox Premium (Gratis)",
+                    text = if (unlocked) "Akses Sistem Aktif" else "Memerlukan Akses ADB",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = if (unlocked) {
-                        "Terbuka penuh melalui ${activeBackend.label}"
+                        "Terhubung via ${activeBackend.label} (UID 2000)"
                     } else {
-                        "100% gratis · Bukan langganan · Aktif otomatis via ADB/Shizuku"
+                        "Fitur lokal langsung jalan; kontrol sistem butuh Koneksi Langsung atau Shizuku."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (unlocked) YonboxColors.Emerald else MaterialTheme.colorScheme.onSurfaceVariant
@@ -160,20 +155,12 @@ fun PremiumUnlockSheetContent(
             }
         }
 
-        // Focused explanation when triggered by tapping a specific locked Premium feature
+        // Focused explanation when triggered by tapping a specific ADB-required feature
         if (highlightedFeature != null) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = if (unlocked) {
-                    YonboxColors.Emerald.copy(alpha = 0.10f)
-                } else {
-                    YonboxColors.Amber.copy(alpha = 0.10f)
-                },
-                border = BorderStroke(
-                    1.dp,
-                    if (unlocked) YonboxColors.Emerald.copy(alpha = 0.35f)
-                    else YonboxColors.Amber.copy(alpha = 0.40f)
-                )
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
             ) {
                 Column(
                     modifier = Modifier
@@ -188,8 +175,8 @@ fun PremiumUnlockSheetContent(
                         Icon(
                             imageVector = if (unlocked) YonboxIcons.Unlock else YonboxIcons.Lock,
                             contentDescription = null,
-                            tint = if (unlocked) YonboxColors.Emerald else YonboxColors.Amber,
-                            modifier = Modifier.size(16.dp)
+                            tint = if (unlocked) YonboxColors.Emerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp)
                         )
                         Text(
                             text = highlightedFeature.title,
@@ -207,36 +194,7 @@ fun PremiumUnlockSheetContent(
             }
         }
 
-        // Transparent note: NOT paid / NOT monetization
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(9.dp)
-            ) {
-                Icon(
-                    imageVector = YonboxIcons.NonRoot,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .padding(top = 1.dp)
-                        .size(17.dp)
-                )
-                Text(
-                    text = "Label Premium di Yonbox bukan fitur berbayar. Label ini memisahkan fitur yang langsung jalan tanpa ADB dengan fitur tingkat sistem yang memerlukan Wireless ADB atau Shizuku.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-        }
-
-        // Standard (No-ADB) Section
+        // Local (No-ADB) Section
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.background,
@@ -254,11 +212,11 @@ fun PremiumUnlockSheetContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Mode Standar",
+                        text = "Fitur Lokal",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold
                     )
-                    StandardBadge("Selalu Aktif · Tanpa ADB")
+                    StandardBadge("Tanpa ADB")
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 FeatureAccess.standardFeatures.forEach { item ->
@@ -271,15 +229,11 @@ fun PremiumUnlockSheetContent(
             }
         }
 
-        // Premium (ADB / Shizuku) Section
+        // System / ADB (UID 2000) Section
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.background,
-            border = BorderStroke(
-                1.dp,
-                if (unlocked) YonboxColors.Emerald.copy(alpha = 0.4f)
-                else YonboxColors.Amber.copy(alpha = 0.35f)
-            )
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         ) {
             Column(
                 modifier = Modifier
@@ -293,7 +247,7 @@ fun PremiumUnlockSheetContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Mode Premium",
+                        text = "Kontrol Sistem (UID 2000)",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -305,7 +259,7 @@ fun PremiumUnlockSheetContent(
                         title = feat.title,
                         subtitle = feat.shortSummary,
                         isUnlocked = unlocked,
-                        accentWhenLocked = YonboxColors.Amber
+                        accentWhenLocked = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -326,7 +280,7 @@ fun PremiumUnlockSheetContent(
             ) {
                 Icon(YonboxIcons.Connection, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Hubungkan ADB / Shizuku (Gratis)")
+                Text("Buka Tab Koneksi")
             }
         } else {
             OutlinedButton(
@@ -338,7 +292,7 @@ fun PremiumUnlockSheetContent(
             ) {
                 Icon(YonboxIcons.Check, contentDescription = null, modifier = Modifier.size(17.dp), tint = YonboxColors.Emerald)
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Semua Fitur Premium Sudah Aktif")
+                Text("Tutup")
             }
         }
 

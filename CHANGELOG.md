@@ -2,6 +2,18 @@
 
 All notable changes to **Yonbox** are documented in this file.
 
+## [0.2.3] - 2026-12-10
+
+### Added
+- **Shizuku-Style Persistent UID 2000 Daemon (`YonboxShellDaemon`):** Direct Wireless ADB (`Koneksi Langsung`) now bootstraps a lightweight loopback-only UID 2000 daemon authenticated with a per-session 256-bit random token over stdin. After pairing once and connecting once, UID 2000 stays alive across Yonbox restarts and even when Wi-Fi or Wireless Debugging is turned off (until device reboot), with automatic instant reconnect on app launch.
+- **No-ADB Floating Performance HUD (`PerformanceHudService`):** Lightweight draggable overlay pill displaying live Choreographer FPS / display Hz, color-coded battery temperature, live power draw (W), battery %, and available RAM — works 100% without ADB.
+- **Expanded Local (No-ADB) Controls & Telemetry:** Added live RAM available/total and battery power draw (W & mA) telemetry, quick brightness presets (`25% / 50% / 75% / 100%`), screen timeout presets (`1m / 5m / 10m / 30m`), media volume presets, ringer mute toggle, touch feedback mute toggle, display settings shortcut, and per-game **Info / Cache** quick shortcut.
+
+### Changed
+- **Cleaner Non-Promotional UI:** Removed all "Premium", "Gratis", and crown badge labels across the app and replaced them with concise, neutral technical labels (`Tanpa ADB` / `Butuh ADB` / `UID 2000`).
+
+---
+
 ## [0.2.2] - 2026-12-10
 
 ### Added

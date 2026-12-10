@@ -47,12 +47,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import id.yonbox.app.domain.FeatureAccess
 import id.yonbox.app.shell.ActiveBackend
 import id.yonbox.app.shell.AdbState
 import id.yonbox.app.shell.ShizukuState
 import id.yonbox.app.ui.YonboxViewModel
-import id.yonbox.app.ui.components.PremiumBadge
 import id.yonbox.app.ui.components.YonboxIcons
 import id.yonbox.app.ui.theme.YonboxColors
 
@@ -63,10 +61,11 @@ fun ConnectionScreen(
 ) {
     val context = LocalContext.current
     val activeBackend by vm.activeBackend.collectAsState()
-    val isPremium = FeatureAccess.isPremiumUnlocked(activeBackend)
     val shizukuState by vm.shizuku.state.collectAsState()
     val shizukuUid by vm.shizuku.uid.collectAsState()
     val adbState by vm.wirelessAdb.state.collectAsState()
+    val adbPersistent by vm.wirelessAdb.isPersistentDaemon.collectAsState()
+    val adbUid by vm.wirelessAdb.daemonUid.collectAsState()
     val adbError by vm.wirelessAdb.lastError.collectAsState()
     val discoveredPair by vm.wirelessAdb.discoveredPairing.collectAsState()
     val discoveredConnect by vm.wirelessAdb.discoveredConnect.collectAsState()
@@ -103,70 +102,7 @@ fun ConnectionScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            Surface(
-                onClick = onOpenPremiumOverview,
-                shape = RoundedCornerShape(16.dp),
-                color = if (isPremium) {
-                    YonboxColors.Emerald.copy(alpha = 0.10f)
-                } else {
-                    YonboxColors.Amber.copy(alpha = 0.10f)
-                },
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (isPremium) YonboxColors.Emerald.copy(alpha = 0.42f)
-                    else YonboxColors.Amber.copy(alpha = 0.40f)
-                )
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = YonboxIcons.Crown,
-                            contentDescription = null,
-                            tint = if (isPremium) YonboxColors.Emerald else YonboxColors.Amber,
-                            modifier = Modifier.size(19.dp)
-                        )
-                        Text(
-                            text = if (isPremium) {
-                                "Mode Premium Aktif · ${activeBackend.label}"
-                            } else {
-                                "Aktifkan Fitur Premium (100% Gratis)"
-                            },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        PremiumBadge(unlocked = isPremium, compact = true)
-                    }
-                    Text(
-                        text = if (isPremium) {
-                            "Seluruh fitur tingkat sistem (Profil Per-App, Console Isolasi Penuh, Hemat Ultra, Kunci Hz) sudah terbuka."
-                        } else {
-                            "Pilih Koneksi Langsung (Wireless ADB) atau Shizuku di bawah untuk membuka semua fitur Premium secara otomatis tanpa biaya."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "Lihat perbandingan fitur Standar vs Premium →",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isPremium) YonboxColors.Emerald else YonboxColors.Amber,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-        }
-
-        // 1. Koneksi Langsung (Direct Connect with Shizuku-style Notification Pairing + Step-by-Step Guide)
+        // 1. Koneksi Langsung (Direct Connect with Shizuku-style Notification Pairing + Persistent UID 2000 Daemon)
         item {
             val isDirectActive = adbState == AdbState.CONNECTED
             Surface(
@@ -191,9 +127,13 @@ fun ConnectionScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Koneksi Langsung", style = MaterialTheme.typography.titleSmall)
+                            Text("Koneksi Langsung (Tanpa Shizuku)", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = adbState.label,
+                                text = when {
+                                    isDirectActive && adbPersistent -> "Terhubung · UID $adbUid (Persisten sampai restart)"
+                                    isDirectActive -> "Terhubung · Wireless ADB"
+                                    else -> adbState.label
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (isDirectActive) YonboxColors.Emerald else MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -213,10 +153,10 @@ fun ConnectionScreen(
                     // Clean Step-by-Step Guide
                     if (caps.supportsWirelessPairing) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StepGuideRow("1", "Tap \"Pairing via Notifikasi\" untuk membuka Opsi Pengembang.")
+                            StepGuideRow("1", "Tap \"Pairing via Notifikasi\" untuk membuka Opsi Pengembang (cukup 1× saja).")
                             StepGuideRow("2", "Aktifkan Debugging Nirkabel (Wireless Debugging), lalu ketuk \"Pasangkan perangkat dengan kode\".")
-                            StepGuideRow("3", "Tarik panel notifikasi → ketuk \"Masukkan Kode Pairing\" di notifikasi Yonbox → ketik 6 digit kode.")
-                            StepGuideRow("4", "Selesai! Lain kali cukup aktifkan Wireless Debugging lalu tap \"Hubungkan\".")
+                            StepGuideRow("3", "Tarik panel notifikasi → ketuk \"Input Kode\" di notifikasi Yonbox → ketik 6 digit kode.")
+                            StepGuideRow("4", "Setelah terhubung, layanan UID 2000 berjalan persisten di latar sampai HP restart (tetap aktif walau Yonbox ditutup atau Wi-Fi dimatikan).")
                         }
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -546,6 +486,19 @@ fun ConnectionScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // 4. Subtle Link to Local vs ADB Feature Overview
+        item {
+            OutlinedButton(
+                onClick = onOpenPremiumOverview,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(YonboxIcons.Info, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Lihat Ringkasan Fitur Lokal & ADB", style = MaterialTheme.typography.labelLarge)
             }
         }
     }

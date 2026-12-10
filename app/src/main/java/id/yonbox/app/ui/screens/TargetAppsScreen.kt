@@ -126,51 +126,6 @@ fun TargetAppsScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (!isPremium) {
-            item {
-                Surface(
-                    onClick = { onRequirePremium(null) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = YonboxColors.Amber.copy(alpha = 0.11f),
-                    border = BorderStroke(1.dp, YonboxColors.Amber.copy(alpha = 0.36f))
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = YonboxIcons.Crown,
-                            contentDescription = null,
-                            tint = YonboxColors.Amber,
-                            modifier = Modifier.size(19.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Mode Standar · Tanpa ADB",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Hubungkan ADB/Shizuku (100% gratis) untuk buka fitur Premium",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Text(
-                            text = "Info →",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = YonboxColors.Amber,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-        }
-
         item {
             YonboxConsoleEntryCard(
                 consoleActive = consoleSnapshot.active,
@@ -486,8 +441,8 @@ private fun YonboxConsoleEntryCard(
                     Text(
                         text = when {
                             consoleActive -> "AKTIF · ${targetHz}Hz"
-                            isConnected -> "PREMIUM"
-                            else -> "LITE · TANPA ADB"
+                            isConnected -> "SIAP"
+                            else -> "LITE"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (consoleActive || isConnected) YonboxColors.Emerald else YonboxColors.BrandBlueBright,
@@ -504,7 +459,7 @@ private fun YonboxConsoleEntryCard(
                     isConnected ->
                         "Mode konsol layar penuh khusus game. Mengisolasi app lain, memblokir notifikasi, dan dilengkapi Yonbox Sidekick."
                     else ->
-                        "Langsung buka Yonbox Console Lite (rak game layar penuh & telemetri) tanpa ADB. Isolasi penuh tersedia di mode Premium."
+                        "Buka Yonbox Console Lite (rak game landscape & telemetri) tanpa ADB. Isolasi penuh tersedia saat ADB aktif."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = YonboxColors.NeutralWhite.copy(alpha = 0.78f)
@@ -567,21 +522,21 @@ private fun YonboxConsoleEntryCard(
                         onClick = onOpenConsolePremiumInfo,
                         enabled = !isBusy,
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, YonboxColors.Amber.copy(alpha = 0.65f)),
+                        border = BorderStroke(1.dp, YonboxColors.NeutralWhite.copy(alpha = 0.28f)),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = Modifier.height(36.dp)
                     ) {
                         Icon(
-                            YonboxIcons.Crown,
+                            YonboxIcons.Lock,
                             contentDescription = null,
-                            tint = YonboxColors.Amber,
+                            tint = YonboxColors.NeutralWhite.copy(alpha = 0.85f),
                             modifier = Modifier.size(13.dp)
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = "Isolasi Penuh",
+                            text = "Isolasi Penuh (ADB)",
                             style = MaterialTheme.typography.labelSmall,
-                            color = YonboxColors.Amber
+                            color = YonboxColors.NeutralWhite.copy(alpha = 0.9f)
                         )
                     }
                 }
@@ -1210,14 +1165,15 @@ private fun ProfileEditorSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val sheetCtx = LocalContext.current
                 OutlinedButton(
-                    onClick = { onSaveAndApply(previewProfile, false) },
+                    onClick = { id.yonbox.app.domain.NativeSystemHelper.openAppDetailsSettings(sheetCtx, initial.packageName) },
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Icon(YonboxIcons.Lock, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Icon(YonboxIcons.Info, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text("Terapkan", style = MaterialTheme.typography.labelLarge)
+                    Text("Info / Cache", style = MaterialTheme.typography.labelLarge)
                 }
                 Button(
                     onClick = onLaunchStandard,
