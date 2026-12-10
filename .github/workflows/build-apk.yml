@@ -75,6 +75,20 @@ jobs:
           cp "${OFFICIAL_REL}" dist/Yonbox-Official-release.apk
           cp "${BETA_REL}" dist/Yonbox-Beta-release.apk
           cp "${BETA_DBG}" dist/Yonbox-Beta-debug.apk
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            EXPECTED_VER="${GITHUB_REF_NAME#v}"
+            AAPT="${ANDROID_HOME}/build-tools/35.0.0/aapt2"
+            TARGET_CHECK="dist/Yonbox-Official-release.apk"
+            if echo "${GITHUB_REF_NAME}" | grep -qiE '(alpha|beta|rc)'; then
+              TARGET_CHECK="dist/Yonbox-Beta-release.apk"
+            fi
+            ACTUAL_VER=$("${AAPT}" dump badging "${TARGET_CHECK}" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)
+            echo "Tag check: expected=${EXPECTED_VER}, actual=${ACTUAL_VER} (${TARGET_CHECK})"
+            if [ "${ACTUAL_VER}" != "${EXPECTED_VER}" ]; then
+              echo "::error::APK versionName (${ACTUAL_VER}) does not match release tag (${EXPECTED_VER})!"
+              exit 1
+            fi
+          fi
           (
             cd dist
             sha256sum Yonbox-Official-release.apk Yonbox-Beta-release.apk Yonbox-Beta-debug.apk > sha256sums.txt

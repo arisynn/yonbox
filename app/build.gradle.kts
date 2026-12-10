@@ -11,12 +11,15 @@ android {
     namespace = "id.yonbox.app"
     compileSdk = 35
 
+    val appVersionCode = 202
+    val appVersionName = "0.2.2"
+
     defaultConfig {
         applicationId = "id.yonbox.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 202
-        versionName = "0.2.2"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         buildConfigField("String", "GITHUB_OWNER", "\"arisynn\"")
         buildConfigField("String", "GITHUB_REPO", "\"yonbox\"")
@@ -31,16 +34,16 @@ android {
         create("official") {
             dimension = "channel"
             applicationId = "id.yonbox.app"
-            versionCode = 201
-            versionName = "0.2.1"
+            versionCode = appVersionCode
+            versionName = appVersionName
             resValue("string", "app_name", "Yonbox")
             buildConfigField("boolean", "IS_BETA", "false")
         }
         create("beta") {
             dimension = "channel"
             applicationId = "id.yonbox.app.beta"
-            versionCode = 202
-            versionName = "0.2.2-beta.1"
+            versionCode = appVersionCode
+            versionName = "$appVersionName-beta.1"
             resValue("string", "app_name", "Yonbox Beta")
             buildConfigField("boolean", "IS_BETA", "true")
         }
