@@ -52,6 +52,9 @@ class ProfileRepository(private val appContext: Context) {
     private val _consoleOptions = MutableStateFlow(loadConsoleOptions())
     val consoleOptions: StateFlow<ConsoleModeOptions> = _consoleOptions.asStateFlow()
 
+    private val _activeSystemSessionLabel = MutableStateFlow(loadActiveSystemSessionLabel())
+    val activeSystemSessionLabel: StateFlow<String?> = _activeSystemSessionLabel.asStateFlow()
+
     private fun loadProfiles(): List<AppProfile> {
         val raw = prefs.getString(KEY_PROFILES, null) ?: return emptyList()
         return runCatching { json.decodeFromString<List<AppProfile>>(raw) }.getOrDefault(emptyList())
@@ -208,6 +211,21 @@ class ProfileRepository(private val appContext: Context) {
         prefs.edit().putString(KEY_CONSOLE_OPTIONS, json.encodeToString(options)).apply()
     }
 
+    private fun loadActiveSystemSessionLabel(): String? {
+        return prefs.getString(KEY_ACTIVE_SYSTEM_SESSION, null)?.takeIf { it.isNotBlank() }
+    }
+
+    fun setActiveSystemSessionLabel(label: String?) {
+        val clean = label?.trim()?.takeIf { it.isNotEmpty() }
+        if (_activeSystemSessionLabel.value == clean) return
+        _activeSystemSessionLabel.value = clean
+        if (clean == null) {
+            prefs.edit().remove(KEY_ACTIVE_SYSTEM_SESSION).apply()
+        } else {
+            prefs.edit().putString(KEY_ACTIVE_SYSTEM_SESSION, clean).apply()
+        }
+    }
+
     suspend fun loadLaunchableApps(): List<InstalledAppInfo> = withContext(Dispatchers.IO) {
         val pm = appContext.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -255,6 +273,7 @@ class ProfileRepository(private val appContext: Context) {
         private const val KEY_ULTRA_KEEP = "ultra_keep_pkgs_json"
         private const val KEY_CONSOLE_SNAPSHOT = "console_mode_snapshot_json"
         private const val KEY_CONSOLE_OPTIONS = "console_mode_options_json"
+        private const val KEY_ACTIVE_SYSTEM_SESSION = "active_system_session_label"
 
         val PROTECTED_PACKAGES = setOf(
             "id.yonbox.app",

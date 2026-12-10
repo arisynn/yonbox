@@ -107,6 +107,7 @@ object ConsoleModeEngine {
     )
 
     private val BACKUP_KEYS = listOf(
+        Triple("PREV_MIN_HZ", "system", "min_refresh_rate"),
         Triple("PREV_PEAK_HZ", "system", "peak_refresh_rate"),
         Triple("PREV_USER_HZ", "secure", "user_refresh_rate"),
         Triple("PREV_MIUI_HZ", "secure", "miui_refresh_rate"),
@@ -127,6 +128,23 @@ object ConsoleModeEngine {
         Triple("PREV_RESIZABLE", "global", "force_resizable_activities"),
         Triple("PREV_NON_RESIZABLE_MW", "global", "enable_non_resizable_multi_window")
     )
+
+    private val REFRESH_RATE_TAGS = setOf(
+        "PREV_MIN_HZ",
+        "PREV_PEAK_HZ",
+        "PREV_USER_HZ",
+        "PREV_MIUI_HZ",
+        "PREV_SMART_FPS"
+    )
+
+    private fun Map<String, String>.validValue(tag: String): String? {
+        return this[tag]?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+    }
+
+    private fun String?.positiveHzOrNull(): Int? {
+        val parsed = this?.toDoubleOrNull()?.toInt() ?: return null
+        return parsed.takeIf { it in 30..240 }
+    }
 
     fun isValidComponentName(cmp: String): Boolean {
         return Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+/\\.?[a-zA-Z0-9_.]+$").matches(cmp)
@@ -363,10 +381,36 @@ object ConsoleModeEngine {
         cmds += CommandBuilder.buildRestoreSessionNormal(caps)
         val bak = snapshot.settingsBackup
         for ((tag, ns, key) in BACKUP_KEYS) {
-            val value = bak[tag]
-            if (value != null && value != "null" && value.isNotBlank()) {
+            if (tag in REFRESH_RATE_TAGS) continue
+            val value = bak.validValue(tag)
+            if (value != null) {
                 val safeVal = value.replace("'", "'\\''")
                 cmds += "settings put $ns $key '$safeVal' >/dev/null 2>&1"
+            }
+        }
+        // Only override buildRestoreSessionNormal()'s clean maxHz/adaptive refresh rate if the user
+        // had explicitly configured a custom fixed refresh rate in OS Display Settings (never restore
+        // a stale HyperOS dynamic-idle 60Hz miui_refresh_rate or a leftover Yonbox min_refresh_rate lock!).
+        val maxHz = caps.supportedRefreshRates.maxOrNull() ?: 60
+        val prevMinHz = bak.validValue("PREV_MIN_HZ").positiveHzOrNull()
+        val prevPeakHz = bak.validValue("PREV_PEAK_HZ").positiveHzOrNull()
+        val prevUserHz = bak.validValue("PREV_USER_HZ").positiveHzOrNull()
+        val prevSmartFps = bak.validValue("PREV_SMART_FPS")
+        if (prevMinHz == null) {
+            when (caps.oem) {
+                OemVendor.XIAOMI -> {
+                    if (prevSmartFps == "0" && prevUserHz != null && prevUserHz < maxHz) {
+                        cmds += "settings put system is_smart_fps 0 >/dev/null 2>&1"
+                        cmds += "settings put system peak_refresh_rate $prevUserHz >/dev/null 2>&1"
+                        cmds += "settings put secure user_refresh_rate $prevUserHz >/dev/null 2>&1"
+                        cmds += "settings put secure miui_refresh_rate $prevUserHz >/dev/null 2>&1"
+                    }
+                }
+                else -> {
+                    if (prevPeakHz != null && prevPeakHz < maxHz) {
+                        cmds += "settings put system peak_refresh_rate $prevPeakHz >/dev/null 2>&1"
+                    }
+                }
             }
         }
         // Force a clean 0 -> 1 edge toggle on HyperOS dock_switch_status after AppOps & side_button settle
@@ -376,11 +420,8 @@ object ConsoleModeEngine {
             cmds += "sleep 0.35"
             cmds += "settings put global dock_switch_status 1 >/dev/null 2>&1"
         }
-        if (bak["PREV_HEADS_UP"].isNullOrBlank() || bak["PREV_HEADS_UP"] == "null") {
+        if (bak.validValue("PREV_HEADS_UP") == null) {
             cmds += "settings put global heads_up_notifications_enabled 1 >/dev/null 2>&1"
-        }
-        if (caps.oem == OemVendor.XIAOMI && !bak.containsKey("PREV_SMART_FPS")) {
-            cmds += "settings put system is_smart_fps 1 >/dev/null 2>&1"
         }
 
         cmds += "echo CONSOLE_EXIT_OK"

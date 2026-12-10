@@ -235,4 +235,55 @@ class ConsoleModeEngineTest {
         assertTrue(recoveryCmd.contains("cmd notification set_dnd off"))
         assertTrue(recoveryCmd.contains("CONSOLE_EXIT_OK"))
     }
+
+    @Test
+    fun `exitConsoleMode never traps Xiaomi at 60Hz from dynamic idle backup or leftover Yonbox session lock`() {
+        // Case 1: HyperOS dynamic refresh rate idled miui_refresh_rate=60 when Console backup ran
+        val dynamicIdleSnap = ConsoleModeSnapshot(
+            active = true,
+            settingsBackup = mapOf(
+                "PREV_MIN_HZ" to "null",
+                "PREV_PEAK_HZ" to "120",
+                "PREV_USER_HZ" to "120",
+                "PREV_MIUI_HZ" to "60",
+                "PREV_SMART_FPS" to "1"
+            )
+        )
+        val cmd1 = ConsoleModeEngine.buildExitConsoleCommand(dynamicIdleSnap, xiaomi120Caps, "id.yonbox.app")
+        assertTrue(cmd1.contains("settings put secure miui_refresh_rate 120"))
+        assertFalse(cmd1.contains("settings put secure miui_refresh_rate '60'"))
+        assertFalse(cmd1.contains("settings put secure miui_refresh_rate 60"))
+
+        // Case 2: User entered Console while Yonbox Session Mode had locked min_refresh_rate=60
+        val leftoverSessionSnap = ConsoleModeSnapshot(
+            active = true,
+            settingsBackup = mapOf(
+                "PREV_MIN_HZ" to "60",
+                "PREV_PEAK_HZ" to "60",
+                "PREV_USER_HZ" to "60",
+                "PREV_MIUI_HZ" to "60",
+                "PREV_SMART_FPS" to "0"
+            )
+        )
+        val cmd2 = ConsoleModeEngine.buildExitConsoleCommand(leftoverSessionSnap, xiaomi120Caps, "id.yonbox.app")
+        assertTrue(cmd2.contains("settings delete system min_refresh_rate"))
+        assertTrue(cmd2.contains("settings put secure user_refresh_rate 120"))
+        assertFalse(cmd2.contains("settings put secure user_refresh_rate 60"))
+        assertFalse(cmd2.contains("settings put secure user_refresh_rate '60'"))
+
+        // Case 3: User explicitly chose Custom 60Hz in HyperOS Display Settings (min_refresh_rate is null)
+        val explicitUser60Snap = ConsoleModeSnapshot(
+            active = true,
+            settingsBackup = mapOf(
+                "PREV_MIN_HZ" to "null",
+                "PREV_PEAK_HZ" to "60",
+                "PREV_USER_HZ" to "60",
+                "PREV_MIUI_HZ" to "60",
+                "PREV_SMART_FPS" to "0"
+            )
+        )
+        val cmd3 = ConsoleModeEngine.buildExitConsoleCommand(explicitUser60Snap, xiaomi120Caps, "id.yonbox.app")
+        assertTrue(cmd3.contains("settings put secure user_refresh_rate 60"))
+        assertTrue(cmd3.contains("settings put system is_smart_fps 0"))
+    }
 }

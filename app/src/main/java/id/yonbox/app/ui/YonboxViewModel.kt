@@ -147,8 +147,7 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
     private val _fastAnimationsActive = MutableStateFlow(false)
     val fastAnimationsActive: StateFlow<Boolean> = _fastAnimationsActive.asStateFlow()
 
-    private val _activeSystemSessionLabel = MutableStateFlow<String?>(null)
-    val activeSystemSessionLabel: StateFlow<String?> = _activeSystemSessionLabel.asStateFlow()
+    val activeSystemSessionLabel: StateFlow<String?> = repository.activeSystemSessionLabel
 
     private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
     val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
@@ -193,8 +192,11 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
     private fun observeBackendForGameHints() {
         viewModelScope.launch {
             activeBackend.collect { backend ->
-                if (backend != ActiveBackend.NONE && _gameFpsHints.value.isEmpty()) {
-                    _gameFpsHints.value = controller.queryGameManagerFpsHints()
+                if (backend != ActiveBackend.NONE) {
+                    if (_gameFpsHints.value.isEmpty()) {
+                        _gameFpsHints.value = controller.queryGameManagerFpsHints()
+                    }
+                    controller.syncSystemSessionStateFromOs()
                 }
             }
         }
@@ -381,14 +383,12 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setSessionCoolHz(hz: Int) = runBusy("Mengunci Sistem Adem ${hz}Hz...") {
         val res = controller.setSessionCoolHz(hz)
-        if (res.success) _activeSystemSessionLabel.value = "Adem ${hz}Hz"
         refreshDisplayTelemetryOnly()
         res
     }
 
     fun setSessionWildBoost(hz: Int) = runBusy("Mengaktifkan Sistem Booster ${hz}Hz...") {
         val res = controller.setSessionWildBoost(hz)
-        if (res.success) _activeSystemSessionLabel.value = "Booster ${hz}Hz"
         refreshDisplayTelemetryOnly()
         res
     }
@@ -425,7 +425,6 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
             _focusDndActive.value = false
             _brightnessLocked.value = false
             _fastAnimationsActive.value = false
-            _activeSystemSessionLabel.value = null
         }
         refreshDisplayTelemetryOnly()
         res
@@ -436,7 +435,6 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         keepPackages: Set<String>
     ) = runBusy("Mengaktifkan Hemat Baterai Ultra...") {
         val res = controller.activateUltraBattery(options, keepPackages)
-        if (res.success) _activeSystemSessionLabel.value = "Hemat Ultra"
         refreshDisplayTelemetryOnly()
         res
     }
@@ -444,7 +442,6 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
     fun deactivateUltraBattery() = runBusy("Memulihkan dari Hemat Ultra...") {
         val res = controller.deactivateUltraBattery()
         if (res.success) {
-            _activeSystemSessionLabel.value = null
             _focusDndActive.value = false
             _brightnessLocked.value = false
             _fastAnimationsActive.value = false
@@ -501,6 +498,7 @@ class YonboxViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             refreshDisplayTelemetryOnly()
             syncNativeSystemStates()
+            controller.syncSystemSessionStateFromOs()
             val ping = controller.measureNetworkPing()
             val headroom = controller.readThermalHeadroom()
             _telemetry.update {

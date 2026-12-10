@@ -15,8 +15,8 @@ android {
         applicationId = "id.yonbox.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 201
-        versionName = "0.2.1"
+        versionCode = 202
+        versionName = "0.2.2"
 
         buildConfigField("String", "GITHUB_OWNER", "\"arisynn\"")
         buildConfigField("String", "GITHUB_REPO", "\"yonbox\"")
@@ -39,8 +39,8 @@ android {
         create("beta") {
             dimension = "channel"
             applicationId = "id.yonbox.app.beta"
-            versionCode = 201
-            versionName = "0.2.1-beta.1"
+            versionCode = 202
+            versionName = "0.2.2-beta.1"
             resValue("string", "app_name", "Yonbox Beta")
             buildConfigField("boolean", "IS_BETA", "true")
         }

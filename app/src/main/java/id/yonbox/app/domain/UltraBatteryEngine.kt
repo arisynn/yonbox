@@ -51,10 +51,12 @@ object UltraBatteryEngine {
     )
 
     private val BACKUP_KEYS = listOf(
+        Triple("PREV_MIN_HZ", "system", "min_refresh_rate"),
         Triple("PREV_PEAK_HZ", "system", "peak_refresh_rate"),
         Triple("PREV_USER_HZ", "secure", "user_refresh_rate"),
         Triple("PREV_MIUI_HZ", "secure", "miui_refresh_rate"),
         Triple("PREV_SMART_FPS", "system", "is_smart_fps"),
+        Triple("PREV_REFRESH_MODE_SAMSUNG", "secure", "refresh_rate_mode"),
         Triple("PREV_DARK_ENABLE", "system", "dark_mode_enable"),
         Triple("PREV_DARK_BY_SET", "system", "dark_mode_enable_by_setting"),
         Triple("PREV_UI_NIGHT", "secure", "ui_night_mode"),
@@ -72,6 +74,9 @@ object UltraBatteryEngine {
         Triple("PREV_LOW_POWER", "global", "low_power"),
         Triple("PREV_LOW_POWER_STICKY", "global", "low_power_sticky"),
         Triple("PREV_POWER_SAVE_OPEN", "system", "POWER_SAVE_MODE_OPEN"),
+        Triple("PREV_POWER_BALANCED_OPEN", "system", "POWER_BALANCED_MODE_OPEN"),
+        Triple("PREV_POWER_PERF_OPEN", "system", "POWER_PERFORMANCE_MODE_OPEN"),
+        Triple("PREV_WILD_MODE", "system", "game_toolbox_wild_mode"),
         Triple("PREV_BS_CONST", "global", "battery_saver_constants"),
         Triple("PREV_DOZE_CONST", "global", "device_idle_constants"),
         Triple("PREV_BT_ON", "global", "bluetooth_on"),
@@ -82,6 +87,28 @@ object UltraBatteryEngine {
         Triple("PREV_MOBILE_ALWAYS", "global", "mobile_data_always_on"),
         Triple("PREV_WIFI_WAKEUP", "global", "wifi_wakeup_enabled")
     )
+
+    private val REFRESH_AND_POWER_TAGS = setOf(
+        "PREV_MIN_HZ",
+        "PREV_PEAK_HZ",
+        "PREV_USER_HZ",
+        "PREV_MIUI_HZ",
+        "PREV_SMART_FPS",
+        "PREV_REFRESH_MODE_SAMSUNG",
+        "PREV_POWER_SAVE_OPEN",
+        "PREV_POWER_BALANCED_OPEN",
+        "PREV_POWER_PERF_OPEN",
+        "PREV_WILD_MODE"
+    )
+
+    private fun Map<String, String>.validValue(tag: String): String? {
+        return this[tag]?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+    }
+
+    private fun String?.positiveHzOrNull(): Int? {
+        val parsed = this?.toDoubleOrNull()?.toInt() ?: return null
+        return parsed.takeIf { it in 30..240 }
+    }
 
     fun buildBackupSettingsCommand(): String {
         val sb = StringBuilder()
@@ -308,8 +335,9 @@ object UltraBatteryEngine {
         }
 
         for ((tag, ns, key) in BACKUP_KEYS) {
-            val value = bak[tag]
-            if (value == null || value == "null" || value.isBlank()) {
+            if (tag in REFRESH_AND_POWER_TAGS) continue
+            val value = bak.validValue(tag)
+            if (value == null) {
                 if (key in setOf("battery_saver_constants", "device_idle_constants", "low_power_sticky")) {
                     cmds += "settings delete $ns $key >/dev/null 2>&1"
                 }
@@ -319,15 +347,61 @@ object UltraBatteryEngine {
             }
         }
 
+        // Restore display refresh rate & OEM power flags safely (never stay stuck at 60Hz when backup had "null" or idle-60)
+        val maxHz = caps.supportedRefreshRates.maxOrNull() ?: 60
+        val prevMinRaw = bak.validValue("PREV_MIN_HZ")
+        val prevMinHz = prevMinRaw.positiveHzOrNull()
+        val prevPeakRaw = bak.validValue("PREV_PEAK_HZ")
+        val prevPeakHz = prevPeakRaw.positiveHzOrNull()
+        val prevUserRaw = bak.validValue("PREV_USER_HZ")
+        val prevUserHz = prevUserRaw.positiveHzOrNull()
+        val prevMiuiRaw = bak.validValue("PREV_MIUI_HZ")
+        val prevMiuiHz = prevMiuiRaw.positiveHzOrNull()
+        val prevSmartFps = bak.validValue("PREV_SMART_FPS")
+
+        if (prevMinHz != null && prevMinRaw != null) {
+            cmds += "settings put system min_refresh_rate '${prevMinRaw.replace("'", "'\\''")}' >/dev/null 2>&1"
+        } else {
+            cmds += "settings delete system min_refresh_rate >/dev/null 2>&1"
+        }
+
+        val targetPeakRaw = if (prevPeakHz != null && prevPeakRaw != null) {
+            prevPeakRaw.replace("'", "'\\''")
+        } else {
+            maxHz.toString()
+        }
+        cmds += "settings put system peak_refresh_rate '$targetPeakRaw' >/dev/null 2>&1"
+
+        when (caps.oem) {
+            OemVendor.XIAOMI -> {
+                val smartFpsRestored = prevSmartFps?.takeIf { it == "0" || it == "1" } ?: "1"
+                cmds += "settings put system is_smart_fps '$smartFpsRestored' >/dev/null 2>&1"
+                val restoredUserHz = prevUserHz ?: maxHz
+                cmds += "settings put secure user_refresh_rate '$restoredUserHz' >/dev/null 2>&1"
+                // On HyperOS dynamic refresh rate (is_smart_fps=1), miui_refresh_rate often idles at 60Hz when backed up;
+                // restoring a stale 60 locks PowerKeeper below user's chosen rate. Use max(prevMiuiHz, restoredUserHz) when dynamic.
+                val restoredMiuiHz = when {
+                    smartFpsRestored == "1" -> maxOf(prevMiuiHz ?: maxHz, restoredUserHz)
+                    prevMiuiHz != null -> prevMiuiHz
+                    else -> restoredUserHz
+                }
+                cmds += "settings put secure miui_refresh_rate '$restoredMiuiHz' >/dev/null 2>&1"
+                cmds += "settings put system POWER_SAVE_MODE_OPEN '${bak.validValue("PREV_POWER_SAVE_OPEN") ?: "0"}' >/dev/null 2>&1"
+                cmds += "settings put system POWER_BALANCED_MODE_OPEN '${bak.validValue("PREV_POWER_BALANCED_OPEN") ?: "0"}' >/dev/null 2>&1"
+                cmds += "settings put system POWER_PERFORMANCE_MODE_OPEN '${bak.validValue("PREV_POWER_PERF_OPEN") ?: "0"}' >/dev/null 2>&1"
+                cmds += "settings put system game_toolbox_wild_mode '${bak.validValue("PREV_WILD_MODE") ?: "0"}' >/dev/null 2>&1"
+            }
+            OemVendor.SAMSUNG -> {
+                val mode = bak.validValue("PREV_REFRESH_MODE_SAMSUNG") ?: if (maxHz > 60) "1" else "0"
+                cmds += "settings put secure refresh_rate_mode '$mode' >/dev/null 2>&1"
+            }
+            else -> Unit
+        }
+
         if (bak["PREV_BT_ON"] == "1") {
             cmds += "svc bluetooth enable >/dev/null 2>&1"
         }
         cmds += "logcat -G 256K >/dev/null 2>&1"
-
-        val maxHz = caps.supportedRefreshRates.maxOrNull() ?: 60
-        if (!bak.containsKey("PREV_PEAK_HZ")) {
-            cmds += "settings put system peak_refresh_rate $maxHz >/dev/null 2>&1"
-        }
         cmds += "echo ULTRA_RESTORED"
         return cmds.joinToString("\n")
     }

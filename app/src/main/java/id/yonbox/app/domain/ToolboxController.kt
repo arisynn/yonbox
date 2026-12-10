@@ -134,6 +134,7 @@ class ToolboxController(
         val hz = CommandBuilder.pickClosestSupportedHz(targetHz, capabilities.supportedRefreshRates)
         val res = executor.exec(CommandBuilder.buildSessionCoolLockHz(hz, capabilities))
         if (res.isSuccess) {
+            repository.setActiveSystemSessionLabel("Adem ${hz}Hz")
             SessionNotificationHelper.showActiveSession(appContext, "Sesi Sistem · Adem", null, "Layar", "${hz}Hz")
         }
         return res.toOutcome("Sistem: Mode Adem ${hz}Hz aktif (Balanced + Smart FPS off).")
@@ -143,9 +144,30 @@ class ToolboxController(
         val hz = CommandBuilder.pickClosestSupportedHz(targetHz, capabilities.supportedRefreshRates)
         val res = executor.exec(CommandBuilder.buildSessionWildBoost(hz, capabilities))
         if (res.isSuccess) {
+            repository.setActiveSystemSessionLabel("Booster ${hz}Hz")
             SessionNotificationHelper.showActiveSession(appContext, "Sesi Sistem · Booster", null, "Layar", "${hz}Hz")
         }
         return res.toOutcome("Sistem: Booster ${hz}Hz aktif — pantau suhu baterai.")
+    }
+
+    suspend fun syncSystemSessionStateFromOs(): String? {
+        if (repository.ultraBattery.value.active) {
+            repository.setActiveSystemSessionLabel("Hemat Ultra")
+            return "Hemat Ultra"
+        }
+        if (repository.consoleSnapshot.value.active) {
+            return repository.activeSystemSessionLabel.value
+        }
+        if (executor.resolveActiveBackend() == ActiveBackend.NONE) {
+            return repository.activeSystemSessionLabel.value
+        }
+        val res = executor.exec(CommandBuilder.buildInspectSystemRefreshCommand())
+        if (!res.isSuccess || res.output.isBlank()) {
+            return repository.activeSystemSessionLabel.value
+        }
+        val detected = CommandBuilder.detectActiveSessionLabelFromOs(res.output, capabilities)
+        repository.setActiveSystemSessionLabel(detected)
+        return detected
     }
 
     suspend fun setFocusDnd(enable: Boolean): ActionOutcome {
@@ -201,6 +223,9 @@ class ToolboxController(
         val base = CommandBuilder.buildRestoreSessionNormal(capabilities)
         val cmd = if (restoreAutoBrightness) "$base\n${CommandBuilder.buildLockBrightnessCommand(false)}" else base
         val res = executor.exec(cmd)
+        if (res.isSuccess) {
+            repository.setActiveSystemSessionLabel(null)
+        }
         SessionNotificationHelper.dismiss(appContext)
         return res.toOutcome("Sistem dipulihkan ke normal (Hz adaptif, animasi 1×, DND off).")
     }
@@ -257,6 +282,7 @@ class ToolboxController(
         }
 
         // 5. Start UltraBatteryWatcherService to handle "Buka 5 Menit" & auto re-freeze
+        repository.setActiveSystemSessionLabel("Hemat Ultra")
         SessionNotificationHelper.dismiss(appContext)
         UltraBatteryWatcherService.start(appContext)
 
@@ -357,6 +383,7 @@ class ToolboxController(
         }
         val count = (snapshot.frozenPackages + snapshot.tempUnlockedUntilMs.keys).distinct().size
         repository.clearUltraBatterySnapshot()
+        repository.setActiveSystemSessionLabel(null)
         UltraBatteryWatcherService.stop(appContext)
         SessionNotificationHelper.dismiss(appContext)
         return ActionOutcome(true, "Hemat Ultra dimatikan! $count app dicairkan & semua setting kembali normal.")
@@ -723,6 +750,7 @@ class ToolboxController(
 
         return if (res.isSuccess) {
             repository.clearConsoleSnapshot()
+            repository.setActiveSystemSessionLabel(null)
             ActionOutcome(true, "Keluar dari Yonbox Console. Semua aplikasi cair, Home, Shade, notifikasi & sidebar pulih normal.")
         } else {
             if (snapshot.frozenPackages.isNotEmpty()) {

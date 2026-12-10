@@ -139,4 +139,51 @@ class CommandBuilderTest {
         assertTrue(restore.contains("window_animation_scale 1.0"))
         assertTrue(restore.contains("cmd notification set_dnd off"))
     }
+
+    @Test
+    fun detectActiveSessionLabelFromOsIdentifiesLocked60HzAndNormalAdaptiveState() {
+        val cool60 = """
+            MIN_HZ=60
+            PEAK_HZ=60
+            USER_HZ=60
+            MIUI_HZ=60
+            SMART_FPS=0
+            PERF_OPEN=0
+            WILD_MODE=0
+        """.trimIndent()
+        assertEquals("Adem 60Hz", CommandBuilder.detectActiveSessionLabelFromOs(cool60, xiaomiAndroid16))
+
+        val boost90 = """
+            MIN_HZ=90
+            PEAK_HZ=90
+            USER_HZ=90
+            MIUI_HZ=90
+            SMART_FPS=0
+            PERF_OPEN=1
+            WILD_MODE=1
+        """.trimIndent()
+        assertEquals("Booster 90Hz", CommandBuilder.detectActiveSessionLabelFromOs(boost90, xiaomiAndroid16))
+
+        val stale60 = """
+            MIN_HZ=null
+            PEAK_HZ=60
+            USER_HZ=60
+            MIUI_HZ=60
+            SMART_FPS=0
+            PERF_OPEN=0
+            WILD_MODE=0
+        """.trimIndent()
+        assertEquals("Terkunci 60Hz", CommandBuilder.detectActiveSessionLabelFromOs(stale60, xiaomiAndroid16))
+
+        val normal120 = """
+            MIN_HZ=null
+            PEAK_HZ=120
+            USER_HZ=120
+            MIUI_HZ=120
+            SMART_FPS=1
+            PERF_OPEN=0
+            WILD_MODE=0
+        """.trimIndent()
+        assertEquals(null, CommandBuilder.detectActiveSessionLabelFromOs(normal120, xiaomiAndroid16))
+    }
 }

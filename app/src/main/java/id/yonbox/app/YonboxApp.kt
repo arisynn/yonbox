@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.view.Display
 import id.yonbox.app.data.ConsoleArtworkRepository
 import id.yonbox.app.data.DeviceCapabilities
@@ -77,8 +78,16 @@ class YonboxApp : Application() {
         return runCatching {
             val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
             val display = dm?.getDisplay(Display.DEFAULT_DISPLAY) ?: return listOf(60)
-            display.supportedModes
-                .map { it.refreshRate.roundToInt() }
+            val rates = mutableListOf<Int>()
+            for (mode in display.supportedModes) {
+                rates += mode.refreshRate.roundToInt()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    mode.alternativeRefreshRates.forEach { alt ->
+                        rates += alt.roundToInt()
+                    }
+                }
+            }
+            rates
                 .filter { it in 45..240 }
                 .distinct()
                 .sorted()

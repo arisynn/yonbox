@@ -112,4 +112,43 @@ class UltraBatteryEngineTest {
         assertTrue(restoreCmd.contains("settings put system peak_refresh_rate '120'"))
         assertTrue(restoreCmd.contains("svc bluetooth enable"))
     }
+
+    @Test
+    fun restoreNeverStaysStuckAt60HzWhenBackupHadNullOrDynamicIdle60() {
+        // Case 1: stock HyperOS where peak/user/miui/smart_fps returned "null"
+        val nullBackupSnap = UltraBatterySnapshot(
+            active = true,
+            settingsBackup = mapOf(
+                "PREV_MIN_HZ" to "null",
+                "PREV_PEAK_HZ" to "null",
+                "PREV_USER_HZ" to "null",
+                "PREV_MIUI_HZ" to "null",
+                "PREV_SMART_FPS" to "null",
+                "PREV_POWER_SAVE_OPEN" to "null"
+            )
+        )
+        val restoreNull = UltraBatteryEngine.buildRestoreAllCommand(nullBackupSnap, xiaomiCaps)
+        assertTrue(restoreNull.contains("settings delete system min_refresh_rate"))
+        assertTrue(restoreNull.contains("settings put system peak_refresh_rate '120'"))
+        assertTrue(restoreNull.contains("settings put system is_smart_fps '1'"))
+        assertTrue(restoreNull.contains("settings put secure user_refresh_rate '120'"))
+        assertTrue(restoreNull.contains("settings put secure miui_refresh_rate '120'"))
+        assertTrue(restoreNull.contains("settings put system POWER_SAVE_MODE_OPEN '0'"))
+
+        // Case 2: HyperOS dynamic 120Hz (is_smart_fps=1) idled miui_refresh_rate down to 60 at backup time
+        val dynamicIdleSnap = UltraBatterySnapshot(
+            active = true,
+            settingsBackup = mapOf(
+                "PREV_PEAK_HZ" to "120",
+                "PREV_USER_HZ" to "120",
+                "PREV_MIUI_HZ" to "60",
+                "PREV_SMART_FPS" to "1"
+            )
+        )
+        val restoreDynamic = UltraBatteryEngine.buildRestoreAllCommand(dynamicIdleSnap, xiaomiCaps)
+        assertTrue(restoreDynamic.contains("settings put system is_smart_fps '1'"))
+        assertTrue(restoreDynamic.contains("settings put secure user_refresh_rate '120'"))
+        assertTrue(restoreDynamic.contains("settings put secure miui_refresh_rate '120'"))
+        assertFalse(restoreDynamic.contains("settings put secure miui_refresh_rate '60'"))
+    }
 }

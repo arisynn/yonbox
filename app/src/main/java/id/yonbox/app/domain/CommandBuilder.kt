@@ -259,6 +259,73 @@ object CommandBuilder {
 
     fun buildReadThermalHeadroomCommand(): String = "cmd thermalservice headroom 10 2>/dev/null || true"
 
+    /**
+     * Reads current OS display refresh-rate & Xiaomi performance mode keys so Yonbox UI
+     * stays in sync with real OS state across app restarts and detects stale 60Hz locks.
+     */
+    fun buildInspectSystemRefreshCommand(): String {
+        return """
+            echo "MIN_HZ=${'$'}(settings get system min_refresh_rate 2>/dev/null || echo null)"
+            echo "PEAK_HZ=${'$'}(settings get system peak_refresh_rate 2>/dev/null || echo null)"
+            echo "USER_HZ=${'$'}(settings get secure user_refresh_rate 2>/dev/null || echo null)"
+            echo "MIUI_HZ=${'$'}(settings get secure miui_refresh_rate 2>/dev/null || echo null)"
+            echo "SMART_FPS=${'$'}(settings get system is_smart_fps 2>/dev/null || echo null)"
+            echo "PERF_OPEN=${'$'}(settings get system POWER_PERFORMANCE_MODE_OPEN 2>/dev/null || echo null)"
+            echo "WILD_MODE=${'$'}(settings get system game_toolbox_wild_mode 2>/dev/null || echo null)"
+        """.trimIndent()
+    }
+
+    /**
+     * Parses `buildInspectSystemRefreshCommand()` output into a human-readable active session label,
+     * or `null` when the device is in normal adaptive refresh-rate state.
+     */
+    fun detectActiveSessionLabelFromOs(output: String, caps: DeviceCapabilities): String? {
+        val values = HashMap<String, String>()
+        output.lineSequence().forEach { line ->
+            val idx = line.indexOf('=')
+            if (idx > 0) {
+                val k = line.substring(0, idx).trim()
+                val v = line.substring(idx + 1).trim()
+                if (v.isNotEmpty() && !v.equals("null", ignoreCase = true)) {
+                    values[k] = v
+                }
+            }
+        }
+        if (values.isEmpty()) return null
+
+        val maxHz = caps.supportedRefreshRates.maxOrNull() ?: 60
+        val minHz = values["MIN_HZ"]?.toDoubleOrNull()?.toInt()?.takeIf { it in 30..240 }
+        val peakHz = values["PEAK_HZ"]?.toDoubleOrNull()?.toInt()?.takeIf { it in 30..240 }
+        val userHz = values["USER_HZ"]?.toDoubleOrNull()?.toInt()?.takeIf { it in 30..240 }
+        val miuiHz = values["MIUI_HZ"]?.toDoubleOrNull()?.toInt()?.takeIf { it in 30..240 }
+        val smartFps = values["SMART_FPS"]
+        val isBoost = values["PERF_OPEN"] == "1" || values["WILD_MODE"] == "1"
+
+        // Explicit Yonbox Hz lock (min_refresh_rate is only set when locking a fixed Hz)
+        if (minHz != null) {
+            val lockedHz = peakHz ?: minHz
+            return if (isBoost) "Booster ${lockedHz}Hz" else "Adem ${lockedHz}Hz"
+        }
+
+        // Detect a stale / external lower-Hz cap on high-refresh-rate screens
+        if (maxHz > 60) {
+            if (caps.oem == OemVendor.XIAOMI) {
+                val cappedHz = listOfNotNull(
+                    userHz?.takeIf { it < maxHz },
+                    miuiHz?.takeIf { smartFps == "0" && it < maxHz },
+                    peakHz?.takeIf { it < maxHz }
+                ).minOrNull()
+                if (cappedHz != null) {
+                    return "Terkunci ${cappedHz}Hz"
+                }
+            } else if (peakHz != null && peakHz < maxHz) {
+                return "Terkunci ${peakHz}Hz"
+            }
+        }
+
+        return null
+    }
+
     fun pickClosestSupportedHz(requestedHz: Int, supported: List<Int>): Int {
         if (supported.isEmpty()) return if (requestedHz > 0) requestedHz else 60
         if (requestedHz <= 0) return supported.maxOrNull() ?: 60

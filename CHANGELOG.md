@@ -2,6 +2,20 @@
 
 All notable changes to **Yonbox** are documented in this file.
 
+## [0.2.2] - 2026-12-10
+
+### Added
+- **Standard vs Free Premium Separation:** Clearly separated no-ADB Standard controls (Focus DND, Brightness Lock, telemetry, game launcher) from free ADB/Shizuku Premium controls.
+
+### Fixed
+- **Stuck 60Hz Refresh Rate Prevention (HyperOS / Android 12+):**
+  - Persisted active System Session state (`Adem` / `Booster`) across app restarts and added automatic live OS refresh-rate lock detection (`CommandBuilder.detectActiveSessionLabelFromOs` + `ToolboxController.syncSystemSessionStateFromOs`) so Tab **Sesi** always shows real locked-Hz status and surfaces the one-tap restore button.
+  - Fixed **Hemat Baterai Ultra** restore (`UltraBatteryEngine`) when backed-up refresh rate or power keys were `"null"` or captured during HyperOS dynamic-idle 60Hz, preventing permanent 60Hz lock after deactivation.
+  - Fixed **Yonbox Console** exit (`ConsoleModeEngine`) so stale HyperOS dynamic-idle `miui_refresh_rate=60` or leftover Yonbox `min_refresh_rate=60` session locks never overwrite clean `maxHz` / adaptive restoration.
+  - Enhanced `YonboxApp.querySupportedRefreshRates()` to inspect `Display.Mode.alternativeRefreshRates` on Android 12+ alongside primary mode refresh rates.
+
+---
+
 ## [0.2.1] - 2026-12-09
 
 ### Fixed
